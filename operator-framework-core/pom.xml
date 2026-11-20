@@ -21,7 +21,7 @@
   <parent>
     <groupId>io.javaoperatorsdk</groupId>
     <artifactId>java-operator-sdk</artifactId>
-    <version>5.7.2-SNAPSHOT</version>
+    <version>999-SNAPSHOT</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
 
@@ -32,7 +32,7 @@
 
   <properties>
     <!-- Used only for test sources, to verify that the framework works properly with Kotlin. -->
-    <kotlin.version>2.5.0</kotlin.version>
+    <kotlin.version>2.4.21</kotlin.version>
   </properties>
 
   <dependencies>
@@ -154,7 +154,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>templating-maven-plugin</artifactId>
-        <version>3.2.1</version>
+        <version>3.2.0</version>
         <executions>
           <execution>
             <id>filtering-java-templates</id>
