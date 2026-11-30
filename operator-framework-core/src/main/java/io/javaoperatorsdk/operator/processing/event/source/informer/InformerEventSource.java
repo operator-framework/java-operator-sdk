@@ -85,10 +85,11 @@ public class InformerEventSource<R extends HasMetadata, P extends HasMetadata>
   }
 
   /**
-   * @deprecated configure indexers with {@link
-   *     InformerEventSourceConfiguration.Builder#withIndexer(String, Function)} instead
+   * Adds indexers to an already created event source, for example when the informer is registered
+   * dynamically and its indexers are only known at that point. Indexers known upfront should be
+   * configured with {@link InformerEventSourceConfiguration.Builder#withIndexer(String, Function)}
+   * instead.
    */
-  @Deprecated
   @Override
   public void addIndexers(Map<String, Function<R, List<String>>> indexers) {
     super.addIndexers(indexers);

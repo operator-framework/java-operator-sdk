@@ -218,7 +218,8 @@ With this index in place, you can retrieve the target resources very efficiently
 
 The same can be done for the cache of a secondary resource: indexers are configured on the
 `InformerEventSourceConfiguration.Builder`, and are registered before the event source starts.
-Calling `InformerEventSource.addIndexers(..)` directly is deprecated:
+`InformerEventSource.addIndexers(..)` is only meant for the dynamic case, where an informer is
+registered at runtime and its indexers are only known at that point. Otherwise, use the builder:
 
 ```java
 InformerEventSource<ConfigMap, MyResource> configMapEventSource =
