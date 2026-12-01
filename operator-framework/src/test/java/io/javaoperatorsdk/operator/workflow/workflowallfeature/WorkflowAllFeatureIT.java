@@ -65,7 +65,9 @@ public class WorkflowAllFeatureIT {
                   .isPositive();
               assertThat(operator.get(Deployment.class, RESOURCE_NAME)).isNotNull();
               assertThat(operator.get(ConfigMap.class, RESOURCE_NAME)).isNull();
-              assertThat(getPrimaryStatus().getMsgFromCondition())
+              var status = getPrimaryStatus();
+              assertThat(status).isNotNull();
+              assertThat(status.getMsgFromCondition())
                   .isEqualTo(ConfigMapReconcileCondition.NOT_RECONCILED_YET);
             });
 
@@ -80,6 +82,7 @@ public class WorkflowAllFeatureIT {
                   .isGreaterThan(1);
               assertThat(operator.get(ConfigMap.class, RESOURCE_NAME)).isNotNull();
               final var primaryStatus = getPrimaryStatus();
+              assertThat(primaryStatus).isNotNull();
               assertThat(primaryStatus.getReady()).isTrue();
               assertThat(primaryStatus.getMsgFromCondition())
                   .isEqualTo(ConfigMapReconcileCondition.CREATE_SET);
