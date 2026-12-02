@@ -17,6 +17,7 @@ target/
 .aider*
 
 docs/content/en/docs/testindex/
-.claude/
+.claude/*
+!.claude/skills/
 .DS_Store
 
