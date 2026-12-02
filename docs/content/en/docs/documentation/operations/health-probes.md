@@ -67,6 +67,13 @@ does not guarantee a bookmark cadence or that every bookmark advances the resour
 cluster can therefore leave the version unchanged even while the watch is working; account for this
 when using the stale result to fail a liveness probe.
 
+Each time an informer's key enters or leaves the stale set, `InformerResourceVersionHealthCheck` logs the
+transition (a `WARN` when it becomes stale, an `INFO` when it recovers) instead of logging on every
+request, so the logs show when the condition started and ended without being noisy. See the
+[`operations` sample operator](https://github.com/java-operator-sdk/java-operator-sdk/tree/main/sample-operators/operations)'s
+`HealthHandler` for a working example that runs the check on every probe request purely for logging,
+without failing the probe.
+
 ## Setting Up a Probe Endpoint
 
 The example below uses [Jetty](https://eclipse.dev/jetty/) to expose a `/healthz` endpoint. Any HTTP

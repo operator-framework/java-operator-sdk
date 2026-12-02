@@ -16,9 +16,18 @@
 package io.javaoperatorsdk.operator.health;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Appender;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +40,69 @@ class InformerResourceVersionHealthCheckTest {
   private final AtomicLong time = new AtomicLong();
   private final InformerResourceVersionHealthCheck check =
       new InformerResourceVersionHealthCheck(Duration.ofMinutes(10), time::get);
+
+  private final List<String> logMessages = new ArrayList<>();
+  private Appender logAppender;
+  private Logger logger;
+
+  @BeforeEach
+  void setupLogCapture() {
+    logger = (Logger) LogManager.getLogger(InformerResourceVersionHealthCheck.class);
+    logAppender =
+        new AbstractAppender("test-appender", null, null) {
+          @Override
+          public void append(org.apache.logging.log4j.core.LogEvent event) {
+            logMessages.add(event.getLevel() + ": " + event.getMessage().getFormattedMessage());
+          }
+        };
+    logAppender.start();
+    logger.addAppender(logAppender);
+    logger.setLevel(Level.ALL);
+  }
+
+  @AfterEach
+  void removeLogCapture() {
+    logger.removeAppender(logAppender);
+    logAppender.stop();
+  }
+
+  @Test
+  void logsWhenAnInformerBecomesStaleAndRecovers() {
+    var informer = indicator("1");
+    var informers = Map.of("informer", informer);
+
+    assertThat(check.staleInformers(informers)).isEmpty();
+    assertThat(logMessages).isEmpty();
+
+    time.set(Duration.ofMinutes(10).toNanos());
+    assertThat(check.staleInformers(informers)).containsExactly("informer");
+    assertThat(logMessages).hasSize(1);
+    assertThat(logMessages.get(0)).contains("WARN").contains("informer").contains("stale");
+
+    time.set(Duration.ofMinutes(11).toNanos());
+    assertThat(check.staleInformers(informers)).containsExactly("informer");
+    assertThat(logMessages).hasSize(1);
+
+    when(informer.getLastSyncResourceVersion()).thenReturn("2");
+    assertThat(check.staleInformers(informers)).isEmpty();
+    assertThat(logMessages).hasSize(2);
+    assertThat(logMessages.get(1)).contains("INFO").contains("informer").contains("longer stale");
+  }
+
+  @Test
+  void doesNotLogRecoveryWhenAStaleInformerBecomesUnhealthy() {
+    var informer = indicator("1");
+    var informers = Map.of("informer", informer);
+
+    assertThat(check.staleInformers(informers)).isEmpty();
+    time.set(Duration.ofMinutes(10).toNanos());
+    assertThat(check.staleInformers(informers)).containsExactly("informer");
+    assertThat(logMessages).hasSize(1);
+
+    when(informer.getStatus()).thenReturn(Status.UNHEALTHY);
+    assertThat(check.staleInformers(informers)).isEmpty();
+    assertThat(logMessages).hasSize(1);
+  }
 
   @Test
   void reportsOnlyVersionsThatHaveNotAdvancedWithinTheTimeout() {

@@ -23,6 +23,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.LongSupplier;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 /**
  * Tracks how long each informer's last synchronized resource version has remained unchanged. An
  * unchanged version can be normal in a quiet cluster, so callers should choose a suitable timeout
@@ -34,9 +37,13 @@ import java.util.function.LongSupplier;
  */
 public class InformerResourceVersionHealthCheck {
 
+  private static final Logger log =
+      LoggerFactory.getLogger(InformerResourceVersionHealthCheck.class);
+
   private final Duration timeout;
   private final LongSupplier ticker;
   private final Map<String, Observation> observations = new HashMap<>();
+  private Set<String> previouslyStale = Set.of();
 
   public InformerResourceVersionHealthCheck(Duration timeout) {
     this(timeout, System::nanoTime);
@@ -76,7 +83,29 @@ public class InformerResourceVersionHealthCheck {
             stale.add(key);
           }
         });
-    return Set.copyOf(stale);
+    logTransitions(stale);
+    previouslyStale = Set.copyOf(stale);
+    return previouslyStale;
+  }
+
+  private void logTransitions(Set<String> stale) {
+    for (var key : stale) {
+      if (!previouslyStale.contains(key)) {
+        log.warn(
+            "Informer resource version health check: '{}' has not advanced its resource version"
+                + " for at least {}, marking as stale",
+            key,
+            timeout);
+      }
+    }
+    for (var key : previouslyStale) {
+      if (!stale.contains(key) && observations.containsKey(key)) {
+        log.info(
+            "Informer resource version health check: '{}' resource version advanced again,"
+                + " no longer stale",
+            key);
+      }
+    }
   }
 
   private record Observation(
