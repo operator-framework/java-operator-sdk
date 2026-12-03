@@ -25,7 +25,6 @@ import org.slf4j.LoggerFactory;
 import io.fabric8.kubernetes.api.model.Service;
 import io.javaoperatorsdk.annotation.Sample;
 import io.javaoperatorsdk.operator.ReconcilerUtilsInternal;
-import io.javaoperatorsdk.operator.dependent.standalonedependent.StandaloneDependentResourceIT;
 import io.javaoperatorsdk.operator.junit.LocallyRunOperatorExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,9 +85,7 @@ class BuiltInResourceCleanerIT {
   Service testService() {
     Service service =
         ReconcilerUtilsInternal.loadYaml(
-            Service.class,
-            StandaloneDependentResourceIT.class,
-            "/io/javaoperatorsdk/operator/service-template.yaml");
+            Service.class, getClass(), "/io/javaoperatorsdk/operator/service-template.yaml");
     service.getMetadata().setLabels(Map.of("builtintest", "true"));
     return service;
   }
