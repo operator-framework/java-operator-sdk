@@ -25,6 +25,7 @@ import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.javaoperatorsdk.annotation.Sample;
 import io.javaoperatorsdk.operator.junit.LocallyRunOperatorExtension;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 @Sample(
@@ -53,6 +54,21 @@ class MultipleSecondaryEventSourceIT {
     operator.create(resource);
 
     var reconciler = operator.getReconcilerOfType(MultipleSecondaryEventSourceReconciler.class);
+
+    await()
+        .untilAsserted(
+            () -> {
+              assertThat(
+                      operator.get(
+                          ConfigMap.class,
+                          MultipleSecondaryEventSourceReconciler.getName1(resource)))
+                  .isNotNull();
+              assertThat(
+                      operator.get(
+                          ConfigMap.class,
+                          MultipleSecondaryEventSourceReconciler.getName2(resource)))
+                  .isNotNull();
+            });
 
     await().pollDelay(Duration.ofMillis(300)).until(() -> reconciler.getNumberOfExecutions() <= 3);
 
