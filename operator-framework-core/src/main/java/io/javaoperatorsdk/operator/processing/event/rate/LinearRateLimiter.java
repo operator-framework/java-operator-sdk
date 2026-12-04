@@ -17,6 +17,7 @@ package io.javaoperatorsdk.operator.processing.event.rate;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.function.LongSupplier;
 
 import io.javaoperatorsdk.operator.api.config.AnnotationConfigurable;
 
@@ -46,7 +47,11 @@ public class LinearRateLimiter
   }
 
   public LinearRateLimiter(Duration refreshPeriod, int limitForPeriod) {
-    delegate = new SlidingWindowRateLimiter(refreshPeriod, limitForPeriod);
+    this(refreshPeriod, limitForPeriod, System::nanoTime);
+  }
+
+  LinearRateLimiter(Duration refreshPeriod, int limitForPeriod, LongSupplier nanoTime) {
+    delegate = new SlidingWindowRateLimiter(refreshPeriod, limitForPeriod, nanoTime);
   }
 
   @Override

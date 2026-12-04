@@ -20,24 +20,40 @@ import io.javaoperatorsdk.operator.processing.event.rate.RateLimiter.RateLimitSt
 public class SlidingWindowRateState implements RateLimitState {
 
   private long[] grants;
-  private int nextGrantIndex;
-  private boolean full;
+  private int firstGrantIndex;
+  private int size;
 
   long tryAcquire(long now, long periodNanos, int limit) {
+    while (size > 0 && now - grants[firstGrantIndex] >= periodNanos) {
+      firstGrantIndex = grantIndex(1);
+      size--;
+    }
+    if (size >= limit) {
+      var elapsedNanos = now - grants[grantIndex(size - limit)];
+      return periodNanos - elapsedNanos;
+    }
     if (grants == null) {
-      grants = new long[limit];
+      grants = new long[1];
+    } else if (size == grants.length) {
+      grow(limit);
     }
-    if (full) {
-      var elapsedNanos = now - grants[nextGrantIndex];
-      if (elapsedNanos < periodNanos) {
-        return periodNanos - elapsedNanos;
-      }
-    }
-    grants[nextGrantIndex++] = now;
-    if (nextGrantIndex == grants.length) {
-      nextGrantIndex = 0;
-      full = true;
-    }
+    grants[grantIndex(size)] = now;
+    size++;
     return 0;
+  }
+
+  private int grantIndex(int offset) {
+    var remaining = grants.length - firstGrantIndex;
+    return offset < remaining ? firstGrantIndex + offset : offset - remaining;
+  }
+
+  private void grow(int limit) {
+    var capacity = grants.length;
+    var expanded = new long[capacity + Math.min(capacity, limit - capacity)];
+    var remaining = capacity - firstGrantIndex;
+    System.arraycopy(grants, firstGrantIndex, expanded, 0, remaining);
+    System.arraycopy(grants, 0, expanded, remaining, firstGrantIndex);
+    grants = expanded;
+    firstGrantIndex = 0;
   }
 }

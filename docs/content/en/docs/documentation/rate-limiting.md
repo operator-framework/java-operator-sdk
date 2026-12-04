@@ -35,7 +35,8 @@ public class MyReconciler implements Reconciler<MyCR> {
 
 A resource can use both permits in quick succession. Once it uses both, its next
 reconciliation is eligible three seconds after the older submission. Each resource
-has its own rate limit.
+has its own rate limit. If you change the permit limit with `initFrom`, submissions
+already recorded in the rolling window count toward the new limit.
 
 ## Custom Rate Limiter
 
