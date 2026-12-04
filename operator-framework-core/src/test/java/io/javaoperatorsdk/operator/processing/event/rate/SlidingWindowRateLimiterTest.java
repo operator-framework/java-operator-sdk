@@ -28,22 +28,84 @@ class SlidingWindowRateLimiterTest {
 
   @Test
   void enforcesRollingLimitAcrossWindowBoundary() {
-    var limiter = new SlidingWindowRateLimiter(PERIOD, 2, () -> nowNanos);
+    assertRollingLimitAcrossWindowBoundary(new SlidingWindowRateLimiter(PERIOD, 2, () -> nowNanos));
+  }
+
+  @Test
+  void defaultRateLimiterEnforcesRollingLimitAcrossWindowBoundary() {
+    assertRollingLimitAcrossWindowBoundary(new LinearRateLimiter(PERIOD, 2, () -> nowNanos));
+  }
+
+  @Test
+  void acceptsSparseTrafficWithMaximumPermitLimit() {
+    var limiter = new SlidingWindowRateLimiter(PERIOD, Integer.MAX_VALUE, () -> nowNanos);
     var state = limiter.initState();
 
     assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(2900);
     assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(150);
+    advanceMillis(3000);
     assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(10);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(2840));
+  }
 
-    advanceMillis(2839);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1));
-    advanceMillis(1);
+  @Test
+  void firstGrantAllocatesOneTimestampPerResource() throws ReflectiveOperationException {
+    var limiter = new SlidingWindowRateLimiter(PERIOD, 100_000, () -> nowNanos);
+    var grants = SlidingWindowRateState.class.getDeclaredField("grants");
+    grants.setAccessible(true);
+
+    for (var resource = 0; resource < 1_000; resource++) {
+      var state = limiter.initState();
+      assertThat(limiter.isLimited(state)).isEmpty();
+      assertThat((long[]) grants.get(state)).hasSize(1);
+    }
+  }
+
+  @Test
+  void existingLinearRateStateHonorsLowerLimitAfterFirstGrant() {
+    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
+    var state = limiter.initState();
+
     assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(150));
+    limiter.initFrom(SinglePermit.class.getAnnotation(RateLimited.class));
+
+    assertThat(limiter.getLimitForPeriod()).isEqualTo(1);
+    assertThat(limiter.isLimited(state)).contains(PERIOD);
+    advanceMillis(3000);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    assertThat(limiter.isLimited(state)).contains(PERIOD);
+  }
+
+  @Test
+  void loweringLimitWaitsForEnoughGrantsToExpire() {
+    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
+    var state = limiter.initState();
+
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(1000);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    limiter.initFrom(SinglePermit.class.getAnnotation(RateLimited.class));
+
+    assertThat(limiter.isLimited(state)).contains(PERIOD);
+    advanceMillis(2000);
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1000));
+    advanceMillis(1000);
+    assertThat(limiter.isLimited(state)).isEmpty();
+  }
+
+  @Test
+  void raisingLimitPreservesGrantsWhenHistoryWraps() {
+    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
+    var state = limiter.initState();
+
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(1000);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(2000);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    limiter.initFrom(ThreePermits.class.getAnnotation(RateLimited.class));
+
+    assertThat(limiter.isLimited(state)).isEmpty();
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1000));
   }
 
   @Test
@@ -97,7 +159,31 @@ class SlidingWindowRateLimiterTest {
     assertThat(limiter.isLimited(state)).isEmpty();
   }
 
+  private void assertRollingLimitAcrossWindowBoundary(RateLimiter<?> limiter) {
+    var state = limiter.initState();
+
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(2900);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(150);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(10);
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(2840));
+
+    advanceMillis(2839);
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1));
+    advanceMillis(1);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(150));
+  }
+
   private void advanceMillis(long millis) {
     nowNanos += Duration.ofMillis(millis).toNanos();
   }
+
+  @RateLimited(maxReconciliations = 1, within = 3)
+  private static class SinglePermit {}
+
+  @RateLimited(maxReconciliations = 3, within = 3)
+  private static class ThreePermits {}
 }
