@@ -57,6 +57,7 @@ import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDep
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDependentResourceConfig;
 import io.javaoperatorsdk.operator.processing.event.rate.LinearRateLimiter;
 import io.javaoperatorsdk.operator.processing.event.rate.RateLimited;
+import io.javaoperatorsdk.operator.processing.event.rate.SlidingWindowRateLimiter;
 import io.javaoperatorsdk.operator.processing.retry.GenericRetry;
 import io.javaoperatorsdk.operator.processing.retry.GradualRetry;
 import io.javaoperatorsdk.operator.processing.retry.Retry;
@@ -213,6 +214,14 @@ class BaseConfigurationServiceTest {
     final var rateLimiter = assertInstanceOf(LinearRateLimiter.class, config.getRateLimiter());
     assertEquals(7, rateLimiter.getLimitForPeriod());
     assertEquals(Duration.ofSeconds(3), rateLimiter.getRefreshPeriod());
+  }
+
+  @Test
+  void configuringSlidingWindowRateLimiterViaAnnotationShouldWork() {
+    var config = configFor(new SlidingWindowRateLimiterReconciler());
+    var limiter = assertInstanceOf(SlidingWindowRateLimiter.class, config.getRateLimiter());
+    assertEquals(7, limiter.getLimitForPeriod());
+    assertEquals(Duration.ofSeconds(3), limiter.getRefreshPeriod());
   }
 
   @Test
@@ -497,6 +506,10 @@ class BaseConfigurationServiceTest {
       return UpdateControl.noUpdate();
     }
   }
+
+  @ControllerConfiguration(rateLimiter = SlidingWindowRateLimiter.class)
+  private static class SlidingWindowRateLimiterReconciler
+      extends ConfigurableRateLimitAndRetryReconciler {}
 
   @GradualRetry(
       maxAttempts = CheckRetryingGraduallyConfiguration.MAX_ATTEMPTS,
