@@ -32,6 +32,7 @@ import io.javaoperatorsdk.operator.api.config.ConfigurationService;
 import io.javaoperatorsdk.operator.api.config.ConfigurationServiceOverrider;
 import io.javaoperatorsdk.operator.api.config.ControllerConfigurationOverrider;
 import io.javaoperatorsdk.operator.api.reconciler.Constants;
+import io.javaoperatorsdk.operator.processing.event.rate.LinearRateLimiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -265,6 +266,31 @@ class ConfigLoaderTest {
   }
 
   // -- rate limiter -----------------------------------------------------------
+
+  @Test
+  @SuppressWarnings("deprecation")
+  void applyControllerConfigsPreservesRateLimiterType() {
+    var refreshPeriod = Duration.ofSeconds(3);
+    var loader =
+        new ConfigLoader(
+            mapProvider(
+                Map.of(
+                    "josdk.controller.ctrl.rate-limiter.refresh-period",
+                    refreshPeriod,
+                    "josdk.controller.ctrl.rate-limiter.limit-for-period",
+                    2)));
+    var overrider = ControllerConfigurationOverrider.override(baseControllerConfig());
+
+    loader.<ConfigMap>applyControllerConfigs("ctrl").accept(overrider);
+
+    assertThat(overrider.build().getRateLimiter())
+        .isInstanceOfSatisfying(
+            LinearRateLimiter.class,
+            limiter -> {
+              assertThat(limiter.getRefreshPeriod()).isEqualTo(refreshPeriod);
+              assertThat(limiter.getLimitForPeriod()).isEqualTo(2);
+            });
+  }
 
   @Test
   void rateLimiterQueriesExpectedKeys() {

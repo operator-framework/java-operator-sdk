@@ -15,13 +15,15 @@ implementation, in particular, on how long a typical reconciliation takes.
 
 Rate limiting is configured per controller, see [ControllerConfiguration](https://github.com/operator-framework/java-operator-sdk/blob/e976fb80d62f6bd0f714d78cec0a7a38d9b4a928/operator-framework-core/src/main/java/io/javaoperatorsdk/operator/api/config/ControllerConfiguration.java#L81).
 
-## The default LinearRateLimiter
+## Default rate limiter
 
-We provide a generic rate limiter implementation:
-[`LinearRateLimiter`](https://github.com/java-operator-sdk/java-operator-sdk/blob/main/operator-framework-core/src/main/java/io/javaoperatorsdk/operator/processing/event/rate/LinearRateLimiter.java).
+The SDK uses `LinearRateLimiter` by default for compatibility with existing
+applications. This deprecated class delegates to
+[`SlidingWindowRateLimiter`](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework-core/src/main/java/io/javaoperatorsdk/operator/processing/event/rate/SlidingWindowRateLimiter.java).
 
 To configure it, use the `@RateLimited` annotation on your `Reconciler` class. The following
-configuration limits each resource to reconcile at most twice within a 3 second interval:
+configuration allows each resource up to two reconciliation submissions in any rolling
+three-second interval:
 
 ```java
 @RateLimited(maxReconciliations = 2, within = 3, unit = TimeUnit.SECONDS)
@@ -31,10 +33,9 @@ public class MyReconciler implements Reconciler<MyCR> {
 }
 ```
 
-Thus, if a given resource was reconciled twice in one second, no further reconciliation for this
-resource will happen before two seconds have elapsed. Note that, since rate limiting is on a
-per-resource basis, other resources can still be reconciled at the same time, as long as
-they stay within their own rate limits.
+A resource can use both permits in quick succession. Once it uses both, its next
+reconciliation is eligible three seconds after the older submission. Each resource
+has its own rate limit.
 
 ## Custom Rate Limiter
 
