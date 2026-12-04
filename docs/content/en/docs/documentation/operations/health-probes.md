@@ -39,22 +39,32 @@ be valuable for operational dashboards or troubleshooting.
 An informer whose watch is open but delivers nothing (for example, when the API server replica it’s connected
 to serves reads from a stale watch cache) still reports `hasSynced()` and `isRunning()`, so its status stays
 healthy. `InformerHealthIndicator.getLastSyncResourceVersion()` exposes the resource version of the last
-event, bookmark or list the informer processed, and returns `null` before the first list. Since events and
-bookmarks keep moving this value, a probe can remember it per informer and report the informer unhealthy
-once it has not changed for longer than a timeout of your choosing:
+event, bookmark or list the informer processed, and returns `null` before the first list.
+`InformerResourceVersionHealthCheck` tracks the versions and reports which healthy informers have not
+advanced within a timeout you choose:
 
 ```java
-operator.getRuntimeInfo().getRegisteredControllers().forEach(controller ->
-    controller.getControllerHealthInfo().informerEventSourceHealthIndicators()
-        .forEach((eventSourceName, eventSource) ->
-            eventSource.informerHealthIndicators().forEach((namespace, informer) -> {
-              String resourceVersion = informer.getLastSyncResourceVersion();
-              // compare with the value seen by the previous check
-            })));
+// Keep this instance across probe requests.
+var versionCheck = new InformerResourceVersionHealthCheck(Duration.ofMinutes(15));
+
+// On each request, collect every current informer and check it. The RuntimeInfo overload
+// collects the informers for you; use the Map overload if you need to filter or relabel them.
+Set<String> stale = versionCheck.staleInformers(operator.getRuntimeInfo());
 ```
 
-The API server makes no guarantees about how often it sends bookmarks, so set a conservative timeout
-(several minutes) to avoid restarting an operator that is simply watching a quiet cluster.
+Create the check once and call it on every probe request. Removed informers and those without a resource
+version are excluded. A new version clears the stale result. Choose a timeout longer than the client's
+maximum watch reconnect interval (currently 10 minutes); 15 minutes leaves room for delays. Kubernetes
+does not guarantee a bookmark cadence or that every bookmark advances the resource version. A quiet
+cluster can therefore leave the version unchanged even while the watch is working; account for this
+when using the stale result to fail a liveness probe.
+
+Each time an informer's key enters or leaves the stale set, `InformerResourceVersionHealthCheck` logs the
+transition (a `WARN` when it becomes stale, an `INFO` when it recovers) instead of logging on every
+request, so the logs show when the condition started and ended without being noisy. See the
+[`operations` sample operator](https://github.com/java-operator-sdk/java-operator-sdk/tree/main/sample-operators/operations)'s
+`HealthHandler` for a working example that runs the check on every probe request and reports the stale
+keys in the response body, without failing the probe.
 
 ## Setting Up a Probe Endpoint
 
