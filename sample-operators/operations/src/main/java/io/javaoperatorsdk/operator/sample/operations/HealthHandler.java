@@ -18,8 +18,7 @@ package io.javaoperatorsdk.operator.sample.operations;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.Set;
 
 import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.Request;
@@ -27,9 +26,7 @@ import org.eclipse.jetty.server.Response;
 import org.eclipse.jetty.util.Callback;
 
 import io.javaoperatorsdk.operator.Operator;
-import io.javaoperatorsdk.operator.health.InformerHealthIndicator;
 import io.javaoperatorsdk.operator.health.InformerResourceVersionHealthCheck;
-import io.javaoperatorsdk.operator.health.InformerWrappingEventSourceHealthIndicator;
 
 /**
  * Combined health endpoint that checks whether all event sources (informers, polling sources, etc.)
@@ -37,8 +34,9 @@ import io.javaoperatorsdk.operator.health.InformerWrappingEventSourceHealthIndic
  * this endpoint naturally covers the startup case as well.
  *
  * <p>It also runs {@link InformerResourceVersionHealthCheck} on every request to detect informers
- * whose resource version has stopped advancing; see the health-probes documentation for why this is
- * only logged here rather than failing the probe.
+ * whose resource version has stopped advancing; the result is reported in the response body so it
+ * is visible to callers, but it does not fail the probe (see the health-probes documentation for
+ * why a quiet cluster can make this check report a false positive).
  */
 public class HealthHandler extends Handler.Abstract {
 
@@ -54,43 +52,15 @@ public class HealthHandler extends Handler.Abstract {
   public boolean handle(Request request, Response response, Callback callback) {
     var runtimeInfo = operator.getRuntimeInfo();
     var started = runtimeInfo.isStarted();
-    if (started) {
-      resourceVersionHealthCheck.staleInformers(collectInformerHealthIndicators());
-    }
+    Set<String> staleInformers =
+        started ? resourceVersionHealthCheck.staleInformers(runtimeInfo) : Set.of();
     if (started && runtimeInfo.allEventSourcesAreHealthy()) {
-      sendMessage(response, 200, "healthy", callback);
+      var message = staleInformers.isEmpty() ? "healthy" : "healthy, stale: " + staleInformers;
+      sendMessage(response, 200, message, callback);
     } else {
       sendMessage(response, 503, "not healthy", callback);
     }
     return true;
-  }
-
-  private Map<String, InformerHealthIndicator> collectInformerHealthIndicators() {
-    Map<String, InformerHealthIndicator> informers = new HashMap<>();
-    operator
-        .getRuntimeInfo()
-        .getRegisteredControllers()
-        .forEach(
-            controller ->
-                controller
-                    .getControllerHealthInfo()
-                    .informerEventSourceHealthIndicators()
-                    .forEach(
-                        (eventSourceName, eventSource) -> {
-                          InformerWrappingEventSourceHealthIndicator<?> wrapping = eventSource;
-                          wrapping
-                              .informerHealthIndicators()
-                              .forEach(
-                                  (namespace, informer) ->
-                                      informers.put(
-                                          controller.getConfiguration().getName()
-                                              + "/"
-                                              + eventSourceName
-                                              + "/"
-                                              + namespace,
-                                          informer));
-                        }));
-    return informers;
   }
 
   static void sendMessage(Response response, int code, String message, Callback callback) {

@@ -47,17 +47,9 @@ advanced within a timeout you choose:
 // Keep this instance across probe requests.
 var versionCheck = new InformerResourceVersionHealthCheck(Duration.ofMinutes(15));
 
-// On each request, collect every current informer under a unique key.
-Map<String, InformerHealthIndicator> informers = new HashMap<>();
-operator.getRuntimeInfo().getRegisteredControllers().forEach(controller ->
-    controller.getControllerHealthInfo().informerEventSourceHealthIndicators()
-        .forEach((eventSourceName, eventSource) -> {
-            InformerWrappingEventSourceHealthIndicator<?> wrapping = eventSource;
-            wrapping.informerHealthIndicators().forEach((namespace, informer) ->
-                informers.put(controller.getConfiguration().getName() + "/" +
-                    eventSourceName + "/" + namespace, informer));
-        }));
-Set<String> stale = versionCheck.staleInformers(informers);
+// On each request, collect every current informer and check it. The RuntimeInfo overload
+// collects the informers for you; use the Map overload if you need to filter or relabel them.
+Set<String> stale = versionCheck.staleInformers(operator.getRuntimeInfo());
 ```
 
 Create the check once and call it on every probe request. Removed informers and those without a resource
@@ -71,8 +63,8 @@ Each time an informer's key enters or leaves the stale set, `InformerResourceVer
 transition (a `WARN` when it becomes stale, an `INFO` when it recovers) instead of logging on every
 request, so the logs show when the condition started and ended without being noisy. See the
 [`operations` sample operator](https://github.com/java-operator-sdk/java-operator-sdk/tree/main/sample-operators/operations)'s
-`HealthHandler` for a working example that runs the check on every probe request purely for logging,
-without failing the probe.
+`HealthHandler` for a working example that runs the check on every probe request and reports the stale
+keys in the response body, without failing the probe.
 
 ## Setting Up a Probe Endpoint
 

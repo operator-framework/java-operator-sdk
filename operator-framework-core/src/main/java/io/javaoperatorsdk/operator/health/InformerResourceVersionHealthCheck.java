@@ -26,6 +26,8 @@ import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.javaoperatorsdk.operator.RuntimeInfo;
+
 /**
  * Tracks how long each informer's last synchronized resource version has remained unchanged. An
  * unchanged version can be normal in a quiet cluster, so callers should choose a suitable timeout
@@ -49,6 +51,7 @@ public class InformerResourceVersionHealthCheck {
     this(timeout, System::nanoTime);
   }
 
+  // package-private seam so tests can supply a controllable ticker instead of System::nanoTime
   InformerResourceVersionHealthCheck(Duration timeout, LongSupplier ticker) {
     this.timeout = Objects.requireNonNull(timeout);
     if (timeout.isZero() || timeout.isNegative()) {
@@ -58,7 +61,8 @@ public class InformerResourceVersionHealthCheck {
   }
 
   /**
-   * Returns the keys of healthy informers whose resource version has not advanced by the timeout.
+   * Returns the keys of informers that are considered unhealthy because, despite reporting a
+   * healthy status, their resource version has not advanced within the timeout.
    */
   public synchronized Set<String> staleInformers(
       Map<String, ? extends InformerHealthIndicator> informers) {
@@ -86,6 +90,42 @@ public class InformerResourceVersionHealthCheck {
     logTransitions(stale);
     previouslyStale = Set.copyOf(stale);
     return previouslyStale;
+  }
+
+  /**
+   * Convenience overload that collects the current informer health indicators from {@code
+   * runtimeInfo} and delegates to {@link #staleInformers(Map)}.
+   */
+  public synchronized Set<String> staleInformers(RuntimeInfo runtimeInfo) {
+    return staleInformers(collectInformerHealthIndicators(runtimeInfo));
+  }
+
+  private static Map<String, InformerHealthIndicator> collectInformerHealthIndicators(
+      RuntimeInfo runtimeInfo) {
+    Map<String, InformerHealthIndicator> informers = new HashMap<>();
+    runtimeInfo
+        .getRegisteredControllers()
+        .forEach(
+            controller ->
+                controller
+                    .getControllerHealthInfo()
+                    .informerEventSourceHealthIndicators()
+                    .forEach(
+                        (eventSourceName, eventSource) -> {
+                          InformerWrappingEventSourceHealthIndicator<?> wrapping = eventSource;
+                          wrapping
+                              .informerHealthIndicators()
+                              .forEach(
+                                  (namespace, informer) ->
+                                      informers.put(
+                                          controller.getConfiguration().getName()
+                                              + "/"
+                                              + eventSourceName
+                                              + "/"
+                                              + namespace,
+                                          informer));
+                        }));
+    return informers;
   }
 
   private void logTransitions(Set<String> stale) {

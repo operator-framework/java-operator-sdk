@@ -19,16 +19,23 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.Appender;
+import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import io.javaoperatorsdk.operator.RegisteredController;
+import io.javaoperatorsdk.operator.RuntimeInfo;
+import io.javaoperatorsdk.operator.api.config.ControllerConfiguration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,9 +56,9 @@ class InformerResourceVersionHealthCheckTest {
   void setupLogCapture() {
     logger = (Logger) LogManager.getLogger(InformerResourceVersionHealthCheck.class);
     logAppender =
-        new AbstractAppender("test-appender", null, null) {
+        new AbstractAppender("test-appender", null, null, true, Property.EMPTY_ARRAY) {
           @Override
-          public void append(org.apache.logging.log4j.core.LogEvent event) {
+          public void append(LogEvent event) {
             logMessages.add(event.getLevel() + ": " + event.getMessage().getFormattedMessage());
           }
         };
@@ -155,6 +162,31 @@ class InformerResourceVersionHealthCheckTest {
     assertThat(check.staleInformers(Map.of("informer", original))).isEmpty();
     time.set(Duration.ofMinutes(22).toNanos());
     assertThat(check.staleInformers(Map.of("informer", indicator("1")))).isEmpty();
+  }
+
+  @Test
+  void collectsInformersFromRuntimeInfo() {
+    var informer = indicator("1");
+    var wrapping = mock(InformerWrappingEventSourceHealthIndicator.class);
+    when(wrapping.informerHealthIndicators()).thenReturn(Map.of("ns", informer));
+
+    var controllerHealthInfo = mock(ControllerHealthInfo.class);
+    when(controllerHealthInfo.informerEventSourceHealthIndicators())
+        .thenReturn(Map.of("eventSource", wrapping));
+
+    var configuration = mock(ControllerConfiguration.class);
+    when(configuration.getName()).thenReturn("controller");
+
+    var controller = mock(RegisteredController.class);
+    when(controller.getConfiguration()).thenReturn(configuration);
+    when(controller.getControllerHealthInfo()).thenReturn(controllerHealthInfo);
+
+    var runtimeInfo = mock(RuntimeInfo.class);
+    when(runtimeInfo.getRegisteredControllers()).thenReturn(Set.of(controller));
+
+    assertThat(check.staleInformers(runtimeInfo)).isEmpty();
+    time.set(Duration.ofMinutes(11).toNanos());
+    assertThat(check.staleInformers(runtimeInfo)).containsExactly("controller/eventSource/ns");
   }
 
   @Test
