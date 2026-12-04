@@ -16,8 +16,11 @@
 package io.javaoperatorsdk.operator.processing.event.source.informer;
 
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -78,6 +81,18 @@ public class InformerEventSource<R extends HasMetadata, P extends HasMetadata>
     onUpdateFilter = informerConfig.getOnUpdateFilter();
     onDeleteFilter = informerConfig.getOnDeleteFilter();
     genericFilter = informerConfig.getGenericFilter();
+    super.addIndexers(configuration.getIndexers());
+  }
+
+  /**
+   * Adds indexers to an already created event source, for example when the informer is registered
+   * dynamically and its indexers are only known at that point. Indexers known upfront should be
+   * configured with {@link InformerEventSourceConfiguration.Builder#withIndexer(String, Function)}
+   * instead.
+   */
+  @Override
+  public void addIndexers(Map<String, Function<R, List<String>>> indexers) {
+    super.addIndexers(indexers);
   }
 
   @Override
