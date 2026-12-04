@@ -8,7 +8,7 @@ The Java Operator SDK (JOSDK) provides abstractions that work great out of the b
 Configuration options operate at several levels:
 - **Operator-level** using `ConfigurationService`
 - **Reconciler-level** using `ControllerConfiguration`
-- **DependentResource-level** using the `DependentResourceConfigurator` interface
+- **DependentResource-level** using the `ConfiguredDependentResource` interface
 - **EventSource-level** where some event sources (like `InformerEventSource`) need fine-tuning to identify which events trigger the associated reconciler
 
 ## Operator-Level Configuration
@@ -222,6 +222,62 @@ The `@Configured` annotation specifies that `KubernetesDependentResource` instan
 For more information on how to use this feature, we recommend looking at how this mechanism is implemented for
 `KubernetesDependentResource` in the core framework, `SchemaDependentResource` in the samples or `CustomAnnotationDep`
 in the `BaseConfigurationServiceTest` test class.
+
+### Providing a custom configuration to a `KubernetesDependentResource`
+
+`KubernetesDependentResource` already implements `ConfiguredDependentResource`, parameterized with
+`KubernetesDependentResourceConfig`, so a subclass cannot implement the interface a second time with its own
+configuration type. If your Kubernetes dependent needs additional, programmatically provided values (for example a
+service or a setting that is only known when the operator starts), extend `KubernetesDependentResourceConfig` instead:
+
+```java
+public class MyConfig extends KubernetesDependentResourceConfig<ConfigMap> {
+
+  private final String customValue;
+
+  public MyConfig(String customValue, InformerConfiguration<ConfigMap> informerConfig) {
+    super(null, DEFAULT_CREATE_RESOURCE_ONLY_IF_NOT_EXISTING_WITH_SSA, informerConfig);
+    this.customValue = customValue;
+  }
+
+  public String customValue() {
+    return customValue;
+  }
+}
+```
+
+Then replace the configuration of the dependent resource, identified by its name, when registering the reconciler:
+
+```java
+Operator operator = new Operator();
+operator.register(
+    new WebPageReconciler(),
+    overrider ->
+        overrider.replacingNamedDependentResourceConfig(
+            "configmap",
+            new MyConfig("customValue", InformerConfiguration.builder(ConfigMap.class).build())));
+```
+
+The framework injects this object into the dependent resource, which can retrieve it using `configuration()` and cast it
+to the custom type:
+
+```java
+public class ConfigMapDependentResource
+    extends CRUDKubernetesDependentResource<ConfigMap, WebPage> {
+
+  @Override
+  protected ConfigMap desired(WebPage primary, Context<WebPage> context) {
+    var customValue =
+        configuration().map(MyConfig.class::cast).map(MyConfig::customValue).orElseThrow();
+    // use customValue to create the desired state
+  }
+}
+```
+
+Note that the provided object replaces the configuration that would otherwise be created from the
+`@KubernetesDependent` annotation, it is not merged with it. Settings such as the informer's namespaces or label
+selector, the SSA options or the matcher therefore need to be set on the configuration object you provide. An
+`InformerConfiguration` created without explicit namespaces, as above, watches the same namespaces as the controller.
 
 ## Loading Configuration from External Sources
 

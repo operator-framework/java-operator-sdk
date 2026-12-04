@@ -36,6 +36,7 @@ import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
 import io.javaoperatorsdk.operator.api.reconciler.Workflow;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.Dependent;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResource;
+import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResourceFactory;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.GarbageCollected;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.ReconcileResult;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.managed.ConfiguredDependentResource;
@@ -340,6 +341,46 @@ class ControllerConfigurationOverriderTest {
     assertEquals(Set.of(overriddenNS), informerConfig.getNamespaces());
     // check that we still have the proper workflow configuration
     assertInstanceOf(TestCondition.class, dependentSpec.getReadyCondition());
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void replacingWithExtendedKubernetesDependentResourceConfigShouldWork() {
+    var configuration = createConfiguration(new OneDepReconciler());
+    final var dependentResourceName = DependentResource.defaultNameFor(ReadOnlyDependent.class);
+    final var customValue = "customValue";
+
+    final var overridden =
+        ControllerConfigurationOverrider.override(configuration)
+            .replacingNamedDependentResourceConfig(
+                dependentResourceName,
+                new CustomConfig(
+                    customValue, InformerConfiguration.builder(ConfigMap.class).build()))
+            .build();
+
+    var dependent =
+        (ReadOnlyDependent)
+            DependentResourceFactory.DEFAULT.createFrom(
+                overridden.getWorkflowSpec().orElseThrow().getDependentResourceSpecs().get(0),
+                overridden);
+
+    var config = dependent.configuration().map(CustomConfig.class::cast).orElseThrow();
+    assertEquals(customValue, config.customValue());
+    assertTrue(config.informerConfig().inheritsNamespacesFromController());
+  }
+
+  private static class CustomConfig extends KubernetesDependentResourceConfig<ConfigMap> {
+
+    private final String customValue;
+
+    CustomConfig(String customValue, InformerConfiguration<ConfigMap> informerConfig) {
+      super(null, DEFAULT_CREATE_RESOURCE_ONLY_IF_NOT_EXISTING_WITH_SSA, informerConfig);
+      this.customValue = customValue;
+    }
+
+    String customValue() {
+      return customValue;
+    }
   }
 
   private static class MyItemStore<T extends HasMetadata> extends BasicItemStore<T> {
