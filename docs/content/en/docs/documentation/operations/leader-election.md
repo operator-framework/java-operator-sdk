@@ -47,7 +47,18 @@ See details under [configurations](configuration.md) page.
    and takes over reconciliation. The instance that lost the lead is terminated (`System.exit(1)`), so
    that it is restarted by Kubernetes and no two instances reconcile the same resources in parallel.
    This does not happen on a graceful shutdown (`Operator.stop()`), only when the lead is lost while
-   the operator is running.
+   the operator is running. The exit is requested once, on a dedicated thread, and the instance does
+   not start processing events again afterwards. In-flight reconciliations are not given the
+   reconciliation termination timeout to complete: they are interrupted at once, so they do not run in
+   parallel with those of the new leader. A graceful stop still waits for them, up to that timeout.
+   Because of this, a shutdown hook calling `Operator.stop()` (see `Operator.installShutdownHook()`)
+   completes during the exit.
+4. A graceful stop does not release the lease; the standby instance takes over once the lease expires.
+
+{{% alert title="Note" color="primary" %}}
+`LeaderCallbacks` are invoked while the underlying leader elector holds its lock. They must not block
+on shutdown work (for example by waiting for `Operator.stop()`), and must not call `System.exit`.
+{{% /alert %}}
 
 {{% alert title="Note" color="primary" %}}
 Exiting on lost leadership is always on in production. `LeaderElectionConfigurationBuilder` exposes

@@ -448,6 +448,9 @@ public interface ConfigurationService {
    * This is the timeout value that allows the reconciliation threads to gracefully shut down. If no
    * value is set, the default is immediate shutdown.
    *
+   * <p>The timeout is not applied when the operator lost the leadership and requested the JVM to
+   * exit: in-flight reconciliations are then interrupted at once. Only a graceful stop waits.
+   *
    * @return The duration of time to wait before terminating the reconciliation threads
    * @since 5.0.0
    */
