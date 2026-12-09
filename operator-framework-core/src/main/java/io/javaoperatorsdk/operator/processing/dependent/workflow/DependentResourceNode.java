@@ -32,6 +32,7 @@ public class DependentResourceNode<R, P extends HasMetadata> {
   private ConditionWithType<R, P, ?> deletePostcondition;
   private ConditionWithType<R, P, ?> readyPostcondition;
   private ConditionWithType<R, P, ?> activationCondition;
+  private NotMetPolicy reconcilePreconditionNotMetPolicy;
   private final DependentResource<R, P> dependentResource;
 
   DependentResourceNode(DependentResource<R, P> dependentResource) {
@@ -44,7 +45,24 @@ public class DependentResourceNode<R, P extends HasMetadata> {
       Condition<R, P> readyPostcondition,
       Condition<R, P> activationCondition,
       DependentResource<R, P> dependentResource) {
+    this(
+        reconcilePrecondition,
+        NotMetPolicy.DELETE,
+        deletePostcondition,
+        readyPostcondition,
+        activationCondition,
+        dependentResource);
+  }
+
+  public DependentResourceNode(
+      Condition<R, P> reconcilePrecondition,
+      NotMetPolicy reconcilePreconditionNotMetPolicy,
+      Condition<R, P> deletePostcondition,
+      Condition<R, P> readyPostcondition,
+      Condition<R, P> activationCondition,
+      DependentResource<R, P> dependentResource) {
     setReconcilePrecondition(reconcilePrecondition);
+    setReconcilePreconditionNotMetPolicy(reconcilePreconditionNotMetPolicy);
     setDeletePostcondition(deletePostcondition);
     setReadyPostcondition(readyPostcondition);
     setActivationCondition(activationCondition);
@@ -72,6 +90,10 @@ public class DependentResourceNode<R, P extends HasMetadata> {
     return Optional.ofNullable(reconcilePrecondition);
   }
 
+  public NotMetPolicy getReconcilePreconditionNotMetPolicy() {
+    return reconcilePreconditionNotMetPolicy;
+  }
+
   public Optional<ConditionWithType<R, P, ?>> getDeletePostcondition() {
     return Optional.ofNullable(deletePostcondition);
   }
@@ -89,6 +111,13 @@ public class DependentResourceNode<R, P extends HasMetadata> {
         reconcilePrecondition == null
             ? null
             : new ConditionWithType<>(reconcilePrecondition, Condition.Type.RECONCILE);
+  }
+
+  void setReconcilePreconditionNotMetPolicy(NotMetPolicy reconcilePreconditionNotMetPolicy) {
+    this.reconcilePreconditionNotMetPolicy =
+        reconcilePreconditionNotMetPolicy == null
+            ? NotMetPolicy.DELETE
+            : reconcilePreconditionNotMetPolicy;
   }
 
   void setDeletePostcondition(Condition<R, P> deletePostcondition) {

@@ -18,12 +18,21 @@ package io.javaoperatorsdk.operator.api.config;
 import org.junit.jupiter.api.Test;
 
 import io.fabric8.kubernetes.api.model.ConfigMap;
+import io.fabric8.kubernetes.api.model.Secret;
+import io.javaoperatorsdk.operator.api.config.dependent.DependentResourceSpec;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.ControllerConfiguration;
 import io.javaoperatorsdk.operator.api.reconciler.Reconciler;
 import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
+import io.javaoperatorsdk.operator.api.reconciler.Workflow;
+import io.javaoperatorsdk.operator.api.reconciler.dependent.Dependent;
+import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResource;
+import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDependentResource;
+import io.javaoperatorsdk.operator.processing.dependent.workflow.Condition;
+import io.javaoperatorsdk.operator.processing.dependent.workflow.NotMetPolicy;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class BaseConfigurationServiceTest {
 
@@ -52,6 +61,62 @@ class BaseConfigurationServiceTest {
     assertThat(
             configurationService.configFor(new DefaultReconciler()).triggerReconcilerOnAllEvents())
         .isFalse();
+  }
+
+  @Test
+  void readsReconcilePreconditionNotMetPolicy() {
+    var specs =
+        configurationService
+            .configFor(new NotMetPolicyReconciler())
+            .getWorkflowSpec()
+            .orElseThrow()
+            .getDependentResourceSpecs();
+
+    assertThat(specs)
+        .extracting(
+            DependentResourceSpec::getName,
+            DependentResourceSpec::getReconcileConditionNotMetPolicy)
+        .containsExactlyInAnyOrder(
+            tuple(RETAINED_DEPENDENT, NotMetPolicy.RETAIN),
+            tuple(DEFAULT_DEPENDENT, NotMetPolicy.DELETE));
+  }
+
+  private static final String RETAINED_DEPENDENT = "retained";
+  private static final String DEFAULT_DEPENDENT = "default";
+
+  public static class ConfigMapDependent
+      extends KubernetesDependentResource<ConfigMap, ConfigMap> {}
+
+  public static class SecretDependent extends KubernetesDependentResource<Secret, ConfigMap> {}
+
+  public static class NotMetCondition implements Condition<ConfigMap, ConfigMap> {
+    @Override
+    public boolean isMet(
+        DependentResource<ConfigMap, ConfigMap> dependentResource,
+        ConfigMap primary,
+        Context<ConfigMap> context) {
+      return false;
+    }
+  }
+
+  @Workflow(
+      dependents = {
+        @Dependent(
+            type = ConfigMapDependent.class,
+            name = RETAINED_DEPENDENT,
+            reconcilePrecondition = NotMetCondition.class,
+            reconcilePreconditionNotMetPolicy = NotMetPolicy.RETAIN),
+        @Dependent(
+            type = SecretDependent.class,
+            name = DEFAULT_DEPENDENT,
+            reconcilePrecondition = NotMetCondition.class)
+      })
+  @ControllerConfiguration
+  private static class NotMetPolicyReconciler implements Reconciler<ConfigMap> {
+    @Override
+    public UpdateControl<ConfigMap> reconcile(ConfigMap resource, Context<ConfigMap> context) {
+      return UpdateControl.noUpdate();
+    }
   }
 
   @ControllerConfiguration(triggerReconcilerOnAllEvents = true)

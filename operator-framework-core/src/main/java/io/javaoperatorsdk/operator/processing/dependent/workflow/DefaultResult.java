@@ -15,13 +15,21 @@
  */
 package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
+import java.util.Optional;
+
 public class DefaultResult<T> implements DetailedCondition.Result<T> {
   private final T result;
   private final boolean success;
+  private final NotMetPolicy notMetPolicy;
 
   public DefaultResult(boolean success, T result) {
+    this(success, result, null);
+  }
+
+  public DefaultResult(boolean success, T result, NotMetPolicy notMetPolicy) {
     this.result = result;
     this.success = success;
+    this.notMetPolicy = notMetPolicy;
   }
 
   @Override
@@ -32,6 +40,11 @@ public class DefaultResult<T> implements DetailedCondition.Result<T> {
   @Override
   public boolean isSuccess() {
     return success;
+  }
+
+  @Override
+  public Optional<NotMetPolicy> notMetPolicy() {
+    return Optional.ofNullable(notMetPolicy);
   }
 
   @Override
