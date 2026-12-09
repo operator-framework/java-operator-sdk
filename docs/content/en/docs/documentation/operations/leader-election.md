@@ -48,11 +48,11 @@ See details under [configurations](configuration.md) page.
    that it is restarted by Kubernetes and no two instances reconcile the same resources in parallel.
    This does not happen on a graceful shutdown (`Operator.stop()`), only when the lead is lost while
    the operator is running. The exit is requested once, on a dedicated thread, and the instance does
-   not start processing events again afterwards. In-flight reconciliations are not given the
-   reconciliation termination timeout to complete: they are interrupted at once, so they do not run in
-   parallel with those of the new leader. A graceful stop still waits for them, up to that timeout.
-   Because of this, a shutdown hook calling `Operator.stop()` (see `Operator.installShutdownHook()`)
-   completes during the exit.
+   not start processing events again afterwards. After a lost leadership, `Operator.stop()`
+   interrupts in-flight reconciliations instead of waiting for them up to the reconciliation
+   termination timeout; a reconciliation that ignores the interrupt keeps running until the JVM
+   exits. A graceful stop still waits for them, up to that timeout. Because of this, a shutdown hook
+   calling `Operator.stop()` (see `Operator.installShutdownHook()`) completes during the exit.
 4. A graceful stop does not release the lease; the standby instance takes over once the lease expires.
 
 {{% alert title="Note" color="primary" %}}

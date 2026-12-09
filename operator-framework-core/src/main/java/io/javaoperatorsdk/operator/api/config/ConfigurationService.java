@@ -449,7 +449,8 @@ public interface ConfigurationService {
    * value is set, the default is immediate shutdown.
    *
    * <p>The timeout is not applied when the operator lost the leadership and requested the JVM to
-   * exit: in-flight reconciliations are then interrupted at once. Only a graceful stop waits.
+   * exit: the stop then interrupts in-flight reconciliations instead of waiting for them. Only a
+   * graceful stop waits.
    *
    * @return The duration of time to wait before terminating the reconciliation threads
    * @since 5.0.0

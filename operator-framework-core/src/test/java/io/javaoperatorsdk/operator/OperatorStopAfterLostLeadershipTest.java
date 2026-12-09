@@ -79,12 +79,14 @@ class OperatorStopAfterLostLeadershipTest {
               var hook = new Thread(operator::stop);
               hook.start();
               try {
-                hook.join();
+                hook.join(15_000);
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
               }
-              hookMillis.set(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-              hookCompleted.countDown();
+              if (!hook.isAlive()) {
+                hookMillis.set(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+                hookCompleted.countDown();
+              }
             });
     awaitReconciliationInFlight();
 
@@ -159,17 +161,7 @@ class OperatorStopAfterLostLeadershipTest {
   private void awaitReconciliationInFlight() throws InterruptedException {
     await()
         .atMost(Duration.ofSeconds(10))
-        .untilAsserted(
-            () ->
-                assertThat(
-                        client
-                            .leases()
-                            .inNamespace(NAMESPACE)
-                            .withName(LEASE_NAME)
-                            .get()
-                            .getSpec()
-                            .getHolderIdentity())
-                    .isEqualTo(IDENTITY));
+        .untilAsserted(() -> assertThat(leaseHolder()).isEqualTo(IDENTITY));
     client
         .configMaps()
         .inNamespace(NAMESPACE)
@@ -177,6 +169,11 @@ class OperatorStopAfterLostLeadershipTest {
             new ConfigMapBuilder().withNewMetadata().withName("blocking-cm").endMetadata().build())
         .create();
     assertThat(reconciler.started.await(10, TimeUnit.SECONDS)).isTrue();
+  }
+
+  private String leaseHolder() {
+    var lease = client.leases().inNamespace(NAMESPACE).withName(LEASE_NAME).get();
+    return lease == null ? null : lease.getSpec().getHolderIdentity();
   }
 
   private void allowLeaseAccess() {

@@ -71,11 +71,13 @@ class LeaderElectionManagerExitOnLostLeadershipTest {
           var hook = new Thread(manager::stop);
           hook.start();
           try {
-            hook.join();
+            hook.join(10_000);
           } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
           }
-          hookCompleted.countDown();
+          if (!hook.isAlive()) {
+            hookCompleted.countDown();
+          }
         });
 
     awaitLeaderIs(IDENTITY);

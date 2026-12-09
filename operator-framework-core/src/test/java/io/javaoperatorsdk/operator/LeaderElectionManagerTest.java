@@ -132,6 +132,7 @@ class LeaderElectionManagerTest {
     leaderElectionManager.setExitAction(status -> exitCount.incrementAndGet());
     leaderElectionManager.stop();
     leaderElectionManager.stopLeading();
+    assertFalse(leaderElectionManager.isExitRequested());
     assertEquals(0, exitCount.get());
   }
 

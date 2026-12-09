@@ -264,7 +264,8 @@ public class Operator implements LifecycleAware {
    *       io.javaoperatorsdk.operator.api.config.ConfigurationService#reconciliationTerminationTimeout()}
    *       for in-flight reconciliations to complete. This wait is skipped when the operator lost
    *       the leadership and requested the JVM to exit: in-flight reconciliations are interrupted
-   *       at once, so that they do not run in parallel with those of the new leader.
+   *       instead of waited for. A reconciliation that ignores the interrupt keeps running until
+   *       the JVM exits.
    *   <li>Stop the leader-election manager, cancelling the leader-election future. The lease is not
    *       released, a standby replica takes over once it expires.
    *   <li>Close the {@link KubernetesClient} if {@link
