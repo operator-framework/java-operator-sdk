@@ -32,7 +32,7 @@ public class DependentResourceNode<R, P extends HasMetadata> {
   private ConditionWithType<R, P, ?> deletePostcondition;
   private ConditionWithType<R, P, ?> readyPostcondition;
   private ConditionWithType<R, P, ?> activationCondition;
-  private NotMetPolicy reconcilePreconditionNotMetPolicy = NotMetPolicy.DELETE;
+  private NotMetPolicy reconcilePreconditionNotMetPolicy;
   private final DependentResource<R, P> dependentResource;
 
   DependentResourceNode(DependentResource<R, P> dependentResource) {

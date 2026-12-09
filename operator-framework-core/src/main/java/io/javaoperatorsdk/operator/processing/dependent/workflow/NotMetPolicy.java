@@ -27,7 +27,9 @@ public enum NotMetPolicy {
   DELETE,
   /**
    * The secondary resource is left as it is: it is neither reconciled nor deleted. The dependents
-   * depending on it are not reconciled either, but are not deleted.
+   * depending on it are not reconciled either, and are not deleted because of this dependent,
+   * although they are still deleted if another dependent they depend on is deleted because its
+   * reconcile precondition is not met. Retained dependents are reported as not ready.
    */
   RETAIN
 }

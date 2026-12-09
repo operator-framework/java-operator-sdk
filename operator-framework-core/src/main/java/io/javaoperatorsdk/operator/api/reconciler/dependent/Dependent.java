@@ -60,9 +60,10 @@ public @interface Dependent {
   /**
    * What happens when the {@link #reconcilePrecondition()} is not met. By default, the secondary
    * resource is deleted, as are the ones of the dependents depending on it. With {@link
-   * NotMetPolicy#RETAIN}, the secondary resource is left as it is, and the dependents depending on
-   * it are neither reconciled nor deleted. A {@link DetailedCondition} can override this policy at
-   * runtime through {@link DetailedCondition.Result#notMetPolicy()}.
+   * NotMetPolicy#RETAIN}, the secondary resource is left as it is, the dependents depending on it
+   * are not reconciled and not deleted because of it, and the dependent is reported as not ready. A
+   * {@link DetailedCondition} can override this policy at runtime through {@link
+   * DetailedCondition.Result#notMetPolicy()}.
    *
    * @return the {@link NotMetPolicy} applied when the reconcile precondition is not met
    */

@@ -30,7 +30,8 @@ public interface WorkflowReconcileResult extends WorkflowResult {
 
   /**
    * The dependents whose reconcile precondition was not met with {@link NotMetPolicy#RETAIN}, so
-   * their secondary resources were left as they are.
+   * their secondary resources were left as they are. Retained dependents are also part of {@link
+   * #getNotReadyDependents()}, since their ready postcondition is not evaluated.
    *
    * @return the list of retained dependents
    */
