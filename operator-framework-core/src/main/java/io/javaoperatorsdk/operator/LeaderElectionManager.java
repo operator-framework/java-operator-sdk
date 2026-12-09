@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -53,12 +54,15 @@ import io.javaoperatorsdk.operator.api.config.LeaderElectionConfiguration;
  * <p>{@link #stopLeading()} behaves differently depending on how it was triggered:
  *
  * <ul>
- *   <li>If {@link #stop()} has already been called (graceful shutdown), it logs and returns without
- *       exiting. This avoids deadlocking against the JVM shutdown hook lock when {@link
- *       Operator#stop()} is invoked from a JVM shutdown hook.
+ *   <li>If {@link #stop()} has already been called (graceful stop), it logs and returns without
+ *       exiting. A graceful stop does not release the lease, so a standby replica takes over once
+ *       the lease expires.
  *   <li>Otherwise, if the configured {@link LeaderElectionConfiguration#isExitOnStopLeading()} is
- *       {@code true} (the default), it calls {@code System.exit(1)} so the process restarts and
- *       another replica can take over.
+ *       {@code true} (the default), it requests, at most once, a {@code System.exit(1)} so the
+ *       process restarts and another replica can take over. The exit runs on a dedicated thread and
+ *       the callback returns at once: the callbacks run while the leader elector holds its lock,
+ *       and a shutdown hook calling {@link Operator#stop()} needs that lock to stop the elector. A
+ *       replica that requested the exit does not start event processing again.
  *   <li>If {@code isExitOnStopLeading()} is {@code false}, it only logs and returns.
  * </ul>
  *
@@ -69,6 +73,7 @@ import io.javaoperatorsdk.operator.api.config.LeaderElectionConfiguration;
 public class LeaderElectionManager {
 
   private static final Logger log = LoggerFactory.getLogger(LeaderElectionManager.class);
+  private static final String EXIT_THREAD_NAME = "josdk-exit-on-lost-leadership";
   private static final List<String> REQUIRED_VERBS = List.of("create", "update", "get");
 
   public static final String NO_PERMISSION_TO_LEASE_RESOURCE_MESSAGE =
@@ -89,10 +94,21 @@ public class LeaderElectionManager {
   // JVM shutdown hook lock when stop() is invoked from a JVM shutdown hook.
   private final AtomicBoolean stoppingGracefully = new AtomicBoolean(false);
 
+  private final AtomicBoolean exitRequested = new AtomicBoolean(false);
+  private volatile IntConsumer exitAction = System::exit;
+
   LeaderElectionManager(
       ControllerManager controllerManager, ConfigurationService configurationService) {
     this.controllerManager = controllerManager;
     this.configurationService = configurationService;
+  }
+
+  boolean isExitRequested() {
+    return exitRequested.get();
+  }
+
+  void setExitAction(IntConsumer exitAction) {
+    this.exitAction = exitAction;
   }
 
   public boolean isLeaderElectionEnabled() {
@@ -149,7 +165,11 @@ public class LeaderElectionManager {
         });
   }
 
-  private void startLeading() {
+  void startLeading() {
+    if (exitRequested.get()) {
+      log.info("Not starting event processing for identity: {}, exit was requested.", identity);
+      return;
+    }
     controllerManager.startEventProcessing();
   }
 
@@ -159,11 +179,17 @@ public class LeaderElectionManager {
       return;
     }
     if (configurationService.getLeaderElectionConfiguration().orElseThrow().isExitOnStopLeading()) {
-      log.info("Stopped leading for identity: {}. Exiting.", identity);
-      // When leader stops leading the process ends immediately to prevent multiple reconciliations
-      // running parallel.
-      // Note that some reconciliations might run for a very long time.
-      System.exit(1);
+      if (exitRequested.compareAndSet(false, true)) {
+        log.info("Stopped leading for identity: {}. Exiting.", identity);
+        // When leader stops leading the process ends immediately to prevent multiple
+        // reconciliations running parallel. Note that some reconciliations might run for a very
+        // long time. The exit runs on its own thread: this callback is invoked while the leader
+        // elector holds its lock, and a shutdown hook stopping the elector would wait for that
+        // lock forever if this thread blocked in System.exit.
+        var exitThread = new Thread(() -> exitAction.accept(1), EXIT_THREAD_NAME);
+        exitThread.setDaemon(true);
+        exitThread.start();
+      }
     } else {
       log.info("Stopped leading, configured not to exit");
     }

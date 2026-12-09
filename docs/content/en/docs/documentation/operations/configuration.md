@@ -416,7 +416,7 @@ All operator-level keys are prefixed with `josdk.`.
 | Key | Type | Description |
 |---|---|---|
 | `josdk.reconciliation.concurrent-threads` | `Integer` | Thread pool size for reconciliation |
-| `josdk.reconciliation.termination-timeout` | `Duration` | How long to wait for in-flight reconciliations to finish on shutdown |
+| `josdk.reconciliation.termination-timeout` | `Duration` | How long to wait for in-flight reconciliations to finish on a graceful shutdown; not applied after a lost leadership, see [leader election](leader-election.md) |
 
 #### Workflow
 

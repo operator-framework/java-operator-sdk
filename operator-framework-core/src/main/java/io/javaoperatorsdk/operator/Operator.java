@@ -143,16 +143,18 @@ public class Operator implements LifecycleAware {
    * io.javaoperatorsdk.operator.api.config.ConfigurationServiceOverrider#withReconciliationTerminationTimeout(Duration)
    * ConfigurationServiceOverrider#withReconciliationTerminationTimeout(Duration)}.
    *
-   * <p>The hook is registered regardless of whether leader election is enabled. A leader pod
-   * receiving {@code SIGTERM} will therefore release its lease cleanly so that a standby replica
-   * can take over without waiting for lease expiry.
+   * <p>The hook is registered regardless of whether leader election is enabled. It is safe when the
+   * hook runs after the operator lost the leadership and requested the JVM to exit: the exit runs
+   * on its own thread, so {@link #stop()} is not blocked by the leader election.
+   *
+   * <p>A graceful stop does not release the leader-election lease: it is not released on cancel, so
+   * a standby replica takes over once the lease expires.
    *
    * <p><b>NOTE:</b> You may also want to tune the Pod's {@code terminationGracePeriodSeconds} to be
    * at least as long as the configured {@code reconciliationTerminationTimeout}, plus a small
-   * buffer for the rest of the shutdown sequence (releasing the leader-election lease and closing
-   * the Kubernetes client). If the grace period elapses before {@link #stop()} returns, the kubelet
-   * sends {@code SIGKILL}, in-flight reconciliations are abandoned, and any held leader-election
-   * lease is not released cleanly.
+   * buffer for the rest of the shutdown sequence (stopping the leader election and closing the
+   * Kubernetes client). If the grace period elapses before {@link #stop()} returns, the kubelet
+   * sends {@code SIGKILL} and in-flight reconciliations are abandoned.
    */
   public void installShutdownHook() {
     if (shutdownHookInstalled.compareAndSet(false, true)) {
@@ -210,6 +212,10 @@ public class Operator implements LifecycleAware {
     }
   }
 
+  LeaderElectionManager getLeaderElectionManager() {
+    return leaderElectionManager;
+  }
+
   public KubernetesClient getKubernetesClient() {
     return configurationService.getKubernetesClient();
   }
@@ -256,17 +262,21 @@ public class Operator implements LifecycleAware {
    *   <li>Stop the controller manager, halting reconciliation of all registered controllers.
    *   <li>Stop the executor service manager, waiting up to {@link
    *       io.javaoperatorsdk.operator.api.config.ConfigurationService#reconciliationTerminationTimeout()}
-   *       for in-flight reconciliations to complete.
-   *   <li>Stop the leader-election manager, cancelling the leader-election future and releasing any
-   *       held lease.
+   *       for in-flight reconciliations to complete. This wait is skipped when the operator lost
+   *       the leadership and requested the JVM to exit: in-flight reconciliations are interrupted
+   *       instead of waited for. A reconciliation that ignores the interrupt keeps running until
+   *       the JVM exits.
+   *   <li>Stop the leader-election manager, cancelling the leader-election future. The lease is not
+   *       released, a standby replica takes over once it expires.
    *   <li>Close the {@link KubernetesClient} if {@link
    *       io.javaoperatorsdk.operator.api.config.ConfigurationService#closeClientOnStop()} is
    *       {@code true} (the default).
    * </ol>
    *
    * <p>It is safe to call this method from a JVM shutdown hook (see {@link #installShutdownHook()})
-   * as the graceful-shutdown path coordinates with the leader-election callbacks so that {@code
-   * System.exit} is not invoked while the JVM is already shutting down.
+   * in both orders. If this replica lost the leadership first, the exit it requested runs on a
+   * dedicated thread, so it does not block the leader election and this method completes. If this
+   * method runs first, the later end of the leadership requests no exit.
    *
    * <p>If the operator was never successfully started, this method only stops the executor service
    * manager so that no thread pools are leaked.
@@ -290,6 +300,10 @@ public class Operator implements LifecycleAware {
         "Operator SDK {} is shutting down...", configurationService.getVersion().getSdkVersion());
     controllerManager.stop();
 
+    if (leaderElectionManager.isExitRequested()) {
+      log.info("Leadership was lost, not waiting for in-flight reconciliations to complete.");
+      reconciliationTerminationTimeout = Duration.ZERO;
+    }
     configurationService.getExecutorServiceManager().stop(reconciliationTerminationTimeout);
     leaderElectionManager.stop();
     if (configurationService.closeClientOnStop()) {
