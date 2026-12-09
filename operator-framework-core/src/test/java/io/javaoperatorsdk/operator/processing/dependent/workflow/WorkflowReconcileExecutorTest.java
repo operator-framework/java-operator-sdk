@@ -625,6 +625,26 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  void ownPreconditionsNotMetDeletedInAfterOrder() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .withReconcilePrecondition(notMetCondition)
+            .after(drDeleter)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .deleted(drDeleter, drDeleter2)
+        .reconciledInOrder(drDeleter, drDeleter2);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+  }
+
+  @Test
   void cannotBothDependOnAndBeAfterTheSameDependent() {
     var builder =
         new WorkflowBuilder<TestCustomResource>()

@@ -171,8 +171,12 @@ new WorkflowBuilder<MyCustomResource>()
 
 Since `B` doesn't wait for `A` to be ready, `B`'s own conditions can check what they need from `A`,
 for example a generated hostname. Both relations can be combined, `C` depending on `A` and being
-after `B`, but a DR cannot both depend on and be after the same DR. Deletion and cleanup happen in
-reverse order: if both `A` and `B` are deleted, `B` is deleted first.
+after `B`, but a DR cannot both depend on and be after the same DR.
+
+On cleanup, and when both `A` and `B` are deleted because the reconcile precondition of a DR they
+depend on is not met, `B` is deleted before `A`. However, if `A` and `B` are deleted because their
+own reconcile preconditions are not met, `A` is processed, and so deleted, first: `B`'s
+precondition is only evaluated once `A` has been processed.
 
 ## Defining Workflows
 
