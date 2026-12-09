@@ -103,8 +103,11 @@ abstract class AbstractWorkflowExecutor<P extends HasMetadata> {
 
   protected synchronized BaseWorkflowResult.DetailBuilder createOrGetResultFor(
       DependentResourceNode<?, P> dependentResourceNode) {
-    return results.computeIfAbsent(
-        dependentResourceNode, unused -> new BaseWorkflowResult.DetailBuilder());
+    return results.computeIfAbsent(dependentResourceNode, unused -> newDetailBuilder());
+  }
+
+  protected BaseWorkflowResult.DetailBuilder<?> newDetailBuilder() {
+    return new BaseWorkflowResult.DetailBuilder<>();
   }
 
   protected synchronized Optional<BaseWorkflowResult.DetailBuilder<?>> getResultFor(
@@ -208,8 +211,7 @@ abstract class AbstractWorkflowExecutor<P extends HasMetadata> {
               final DetailedCondition.Result<?> r = c.detailedIsMet(dr, primary, context);
               synchronized (this) {
                 results
-                    .computeIfAbsent(
-                        dependentResource, unused -> new BaseWorkflowResult.DetailBuilder())
+                    .computeIfAbsent(dependentResource, unused -> newDetailBuilder())
                     .withResultForCondition(c, r);
               }
               return r;
