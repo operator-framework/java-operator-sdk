@@ -27,11 +27,14 @@ public class DependentResourceNode<R, P extends HasMetadata> {
 
   private final List<DependentResourceNode> dependsOn = new LinkedList<>();
   private final List<DependentResourceNode> parents = new LinkedList<>();
+  private final List<DependentResourceNode> after = new LinkedList<>();
+  private final List<DependentResourceNode> afterDependents = new LinkedList<>();
 
   private ConditionWithType<R, P, ?> reconcilePrecondition;
   private ConditionWithType<R, P, ?> deletePostcondition;
   private ConditionWithType<R, P, ?> readyPostcondition;
   private ConditionWithType<R, P, ?> activationCondition;
+  private NotMetPolicy reconcilePreconditionNotMetPolicy;
   private final DependentResource<R, P> dependentResource;
 
   DependentResourceNode(DependentResource<R, P> dependentResource) {
@@ -44,7 +47,24 @@ public class DependentResourceNode<R, P extends HasMetadata> {
       Condition<R, P> readyPostcondition,
       Condition<R, P> activationCondition,
       DependentResource<R, P> dependentResource) {
+    this(
+        reconcilePrecondition,
+        NotMetPolicy.DELETE,
+        deletePostcondition,
+        readyPostcondition,
+        activationCondition,
+        dependentResource);
+  }
+
+  public DependentResourceNode(
+      Condition<R, P> reconcilePrecondition,
+      NotMetPolicy reconcilePreconditionNotMetPolicy,
+      Condition<R, P> deletePostcondition,
+      Condition<R, P> readyPostcondition,
+      Condition<R, P> activationCondition,
+      DependentResource<R, P> dependentResource) {
     setReconcilePrecondition(reconcilePrecondition);
+    setReconcilePreconditionNotMetPolicy(reconcilePreconditionNotMetPolicy);
     setDeletePostcondition(deletePostcondition);
     setReadyPostcondition(readyPostcondition);
     setActivationCondition(activationCondition);
@@ -60,8 +80,46 @@ public class DependentResourceNode<R, P extends HasMetadata> {
   }
 
   void addDependsOnRelation(DependentResourceNode node) {
+    checkNotRelatedBoth(node, after);
     node.addParent(this);
     dependsOn.add(node);
+  }
+
+  /**
+   * The nodes that need to be processed, i.e. reconciled, retained or deleted, before this one is
+   * considered for reconciliation, without requiring them to be reconciled or ready.
+   *
+   * @return the nodes this one is reconciled after
+   */
+  public List<DependentResourceNode> getAfter() {
+    return after;
+  }
+
+  /**
+   * The nodes that are reconciled after this one, see {@link #getAfter()}.
+   *
+   * @return the nodes reconciled after this one
+   */
+  public List<DependentResourceNode> getAfterDependents() {
+    return afterDependents;
+  }
+
+  void addAfterRelation(DependentResourceNode node) {
+    checkNotRelatedBoth(node, dependsOn);
+    node.afterDependents.add(this);
+    after.add(node);
+  }
+
+  private void checkNotRelatedBoth(
+      DependentResourceNode node, List<DependentResourceNode> otherRelation) {
+    if (otherRelation.contains(node)) {
+      throw new IllegalStateException(
+          "Dependent '"
+              + dependentResource.name()
+              + "' cannot both depend on and be reconciled after '"
+              + node.getDependentResource().name()
+              + "'");
+    }
   }
 
   public List<DependentResourceNode> getParents() {
@@ -70,6 +128,10 @@ public class DependentResourceNode<R, P extends HasMetadata> {
 
   public Optional<ConditionWithType<R, P, ?>> getReconcilePrecondition() {
     return Optional.ofNullable(reconcilePrecondition);
+  }
+
+  public NotMetPolicy getReconcilePreconditionNotMetPolicy() {
+    return reconcilePreconditionNotMetPolicy;
   }
 
   public Optional<ConditionWithType<R, P, ?>> getDeletePostcondition() {
@@ -89,6 +151,13 @@ public class DependentResourceNode<R, P extends HasMetadata> {
         reconcilePrecondition == null
             ? null
             : new ConditionWithType<>(reconcilePrecondition, Condition.Type.RECONCILE);
+  }
+
+  void setReconcilePreconditionNotMetPolicy(NotMetPolicy reconcilePreconditionNotMetPolicy) {
+    this.reconcilePreconditionNotMetPolicy =
+        reconcilePreconditionNotMetPolicy == null
+            ? NotMetPolicy.DELETE
+            : reconcilePreconditionNotMetPolicy;
   }
 
   void setDeletePostcondition(Condition<R, P> deletePostcondition) {

@@ -56,6 +56,7 @@ public interface DependentResourceFactory<
   default DependentResourceNode createNodeFrom(D spec, DependentResource dependentResource) {
     return new DependentResourceNode(
         spec.getReconcileCondition(),
+        spec.getReconcileConditionNotMetPolicy(),
         spec.getDeletePostCondition(),
         spec.getReadyCondition(),
         spec.getActivationCondition(),

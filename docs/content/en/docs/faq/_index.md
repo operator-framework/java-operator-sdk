@@ -121,9 +121,11 @@ However, what if you want to avoid reconciling a single dependent resource based
 
 However, in some corner cases (for example, if it's expensive to compute the desired state or compare it to the actual state), it's sometimes useful to skip the reconciliation of some resources but not all, if it's known that they don't need processing based on the status of the custom resource.
 
-A common mistake is to use `ReconcilePrecondition`. If the condition doesn't hold, it will delete the resources. This is by design (although the name might be misleading), but not what we want in this case.
+A common mistake is to use `ReconcilePrecondition` with its default policy. If the condition doesn't hold, it will delete the resources. This is by design (although the name might be misleading), but not what we want in this case.
 
-The correct approach is to override the matcher in the dependent resource:
+One approach is to use a reconcile precondition with the `RETAIN` policy, in which case the resource, and the dependents depending on it, are left as they are when the condition doesn't hold. See [Retaining resources when the reconcile precondition is not met](../documentation/dependent-resource-and-workflows/workflows.md#retaining-resources-when-the-reconcile-precondition-is-not-met).
+
+Another approach is to override the matcher in the dependent resource:
 
 ```java
 public Result<R> match(R actualResource, R desired, P primary, Context<P> context) {

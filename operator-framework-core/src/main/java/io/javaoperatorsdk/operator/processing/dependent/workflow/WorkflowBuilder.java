@@ -123,9 +123,30 @@ public class WorkflowBuilder<P extends HasMetadata> {
       return this;
     }
 
+    public WorkflowNodeConfigurationBuilder after(Set<DependentResource> dependentResources) {
+      for (var dependentResource : dependentResources) {
+        currentNode.addAfterRelation(getNodeByDependentResource(dependentResource));
+      }
+      return this;
+    }
+
+    public WorkflowNodeConfigurationBuilder after(DependentResource... dependentResources) {
+      if (dependentResources != null) {
+        return after(new HashSet<>(Arrays.asList(dependentResources)));
+      }
+      return this;
+    }
+
     public WorkflowNodeConfigurationBuilder withReconcilePrecondition(
         Condition reconcilePrecondition) {
       currentNode.setReconcilePrecondition(reconcilePrecondition);
+      return this;
+    }
+
+    public WorkflowNodeConfigurationBuilder withReconcilePrecondition(
+        Condition reconcilePrecondition, NotMetPolicy notMetPolicy) {
+      currentNode.setReconcilePrecondition(reconcilePrecondition);
+      currentNode.setReconcilePreconditionNotMetPolicy(notMetPolicy);
       return this;
     }
 

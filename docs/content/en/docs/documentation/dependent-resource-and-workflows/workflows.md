@@ -26,9 +26,13 @@ reconciliation process.
 - **Dependent resource** (DR) - are the resources being managed in a given reconciliation logic.
 - **Depends-on relation** - a `B` DR depends on another `A` DR if `B` needs to be reconciled
   after `A`.
+- **After relation** - a `B` DR is after another `A` DR if `B` needs to be reconciled after `A`
+  has been processed, even if `A` is not reconciled, see [below](#after-relation).
 - **Reconcile precondition** - is a condition on a given DR that needs to be become true before the
   DR is reconciled. This also allows to define optional resources that would, for example, only be
-  created if a flag in a custom resource `.spec` has some specific value.
+  created if a flag in a custom resource `.spec` has some specific value. By default, the DR is
+  deleted if the condition is not met, but it can also be retained instead, see
+  [below](#retaining-resources-when-the-reconcile-precondition-is-not-met).
 - **Ready postcondition** - is a condition on a given DR to prevent the workflow from
   proceeding until the condition checking whether the DR is ready holds true
 - **Delete postcondition** - is a condition on a given DR to check if the reconciliation of
@@ -68,6 +72,111 @@ evaluated. You can access that result from the `ManagedWorkflowAndDependentResou
 reconciliation `Context`. You can then access individual condition results using the `
 getDependentConditionResult` methods. You can see an example of this
 in [this integration test](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework/src/test/java/io/javaoperatorsdk/operator/workflow/workflowallfeature/WorkflowAllFeatureReconciler.java).
+
+### Retaining resources when the reconcile precondition is not met
+
+By default, when a reconcile precondition is not met, the secondary resource is deleted, as are the
+ones of the dependents depending on it. This is not always desirable: for example, you might want
+to stop touching a resource while the primary resource is paused, or leave an `Ingress` alone on a
+cluster where a `Route` is used instead. In that case, set the `NotMetPolicy` of the precondition
+to `RETAIN`:
+
+```java
+@Workflow(dependents = {
+    @Dependent(type = IngressDependentResource.class,
+        reconcilePrecondition = NotOpenShiftCondition.class,
+        reconcilePreconditionNotMetPolicy = NotMetPolicy.RETAIN)
+})
+```
+
+or, for standalone workflows:
+
+```java
+new WorkflowBuilder<MyCustomResource>()
+    .addDependentResourceAndConfigure(ingressDR)
+    .withReconcilePrecondition(new NotOpenShiftCondition(), NotMetPolicy.RETAIN)
+    .build();
+```
+
+When a precondition with `RETAIN` is not met, the secondary resource is neither reconciled nor
+deleted, and the DRs depending on it are not reconciled and not deleted because of it either.
+Retained DRs are listed by `WorkflowReconcileResult.getRetainedDependents()`. Since their ready
+postcondition is not evaluated, they are also reported as not ready: they are part of
+`getNotReadyDependents()`, and `allDependentResourcesReady()` returns `false` while a DR is
+retained.
+
+Note that this only applies to the DR's own precondition: if a DR it depends on is deleted because
+its own precondition is not met, the retained DR is deleted as well, as usual. Similarly, a DR
+depending on both a retained DR and a DR whose precondition is not met with the default `DELETE`
+policy is deleted.
+
+A `DetailedCondition` can also decide at runtime what should happen, overriding the configured
+policy:
+
+```java
+public class IngressCondition
+    implements DetailedCondition<Ingress, MyCustomResource, String> {
+
+  @Override
+  public Result<String> detailedIsMet(DependentResource<Ingress, MyCustomResource> dependentResource,
+      MyCustomResource primary, Context<MyCustomResource> context) {
+    if (primary.getSpec().isPaused()) {
+      return Result.notMet("paused", NotMetPolicy.RETAIN);
+    }
+    if (!primary.getSpec().isIngressEnabled()) {
+      return Result.notMet("ingress disabled", NotMetPolicy.DELETE);
+    }
+    return Result.withResult(true, null);
+  }
+}
+```
+
+### After relation
+
+A depends-on relation means that `B` is only reconciled once `A` is reconciled and ready, and that
+`B` is deleted if `A`'s reconcile precondition is not met. This does not fit when `A` is optional:
+for example, a TLS `Secret` that is only created if TLS is enabled, and a `Deployment` that should
+wait for the `Secret` if there is one, but should be reconciled in any case. The after relation
+covers this case:
+
+```java
+@Workflow(dependents = {
+    @Dependent(name = "tls-secret", type = TlsSecretDependentResource.class,
+        reconcilePrecondition = TlsEnabledCondition.class),
+    @Dependent(type = DeploymentDependentResource.class, after = "tls-secret")
+})
+```
+
+or, for standalone workflows:
+
+```java
+new WorkflowBuilder<MyCustomResource>()
+    .addDependentResourceAndConfigure(tlsSecretDR)
+    .withReconcilePrecondition(new TlsEnabledCondition())
+    .addDependentResourceAndConfigure(deploymentDR)
+    .after(tlsSecretDR)
+    .build();
+```
+
+`B` is considered for reconciliation once all the DRs it is after have been processed:
+
+| `A`'s outcome | `B` |
+|---|---|
+| reconciled, ready or not | is reconciled |
+| reconcile precondition not met, and `A` deleted with its delete postcondition met | is reconciled, not deleted along with `A` |
+| reconcile precondition not met with the `RETAIN` policy | is reconciled |
+| activation condition not met | is reconciled |
+| error | is not reconciled |
+| not processed, e.g. because a DR `A` depends on is not ready | is not reconciled |
+
+Since `B` doesn't wait for `A` to be ready, `B`'s own conditions can check what they need from `A`,
+for example a generated hostname. Both relations can be combined, `C` depending on `A` and being
+after `B`, but a DR cannot both depend on and be after the same DR.
+
+On cleanup, and when both `A` and `B` are deleted because the reconcile precondition of a DR they
+depend on is not met, `B` is deleted before `A`. However, if `A` and `B` are deleted because their
+own reconcile preconditions are not met, `A` is processed, and so deleted, first: `B`'s
+precondition is only evaluated once `A` has been processed.
 
 ## Defining Workflows
 
@@ -292,6 +401,8 @@ stateDiagram-v2
 - If `5` had a delete post-condition that was `false`, `3` would not be deleted but `4`
   would still be because they don't depend on one another.
 - Similarly, if `5`'s deletion resulted in an error, `3` would not be deleted but `4` would be.
+- If `3`'s reconcile pre-condition is not met but uses the `RETAIN` policy, `1` and `2` would be
+  reconciled, while `3`, `4` and `5` would be neither reconciled nor deleted.
 
 ## Cleanup
 

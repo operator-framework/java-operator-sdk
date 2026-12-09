@@ -17,6 +17,7 @@ package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -131,19 +132,22 @@ class WorkflowCleanupExecutor<P extends HasMetadata> extends AbstractWorkflowExe
             handleCleanup(d);
           });
     }
+    dependentResourceNode.getAfter().forEach(this::handleCleanup);
   }
 
   @SuppressWarnings("unchecked")
   private boolean allDependentsCleaned(DependentResourceNode dependentResourceNode) {
     List<DependentResourceNode> parents = dependentResourceNode.getParents();
-    return parents.isEmpty()
-        || parents.stream().allMatch(d -> alreadyVisited(d) && postDeleteConditionMet(d));
+    List<DependentResourceNode> afterDependents = dependentResourceNode.getAfterDependents();
+    return Stream.concat(parents.stream(), afterDependents.stream())
+        .allMatch(d -> alreadyVisited(d) && postDeleteConditionMet(d));
   }
 
   @SuppressWarnings("unchecked")
   private boolean hasErroredDependent(DependentResourceNode dependentResourceNode) {
     List<DependentResourceNode> parents = dependentResourceNode.getParents();
-    return !parents.isEmpty() && parents.stream().anyMatch(this::isInError);
+    List<DependentResourceNode> afterDependents = dependentResourceNode.getAfterDependents();
+    return Stream.concat(parents.stream(), afterDependents.stream()).anyMatch(this::isInError);
   }
 
   private WorkflowCleanupResult createCleanupResult() {

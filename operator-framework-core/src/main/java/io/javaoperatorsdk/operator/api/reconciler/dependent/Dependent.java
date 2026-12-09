@@ -16,6 +16,8 @@
 package io.javaoperatorsdk.operator.api.reconciler.dependent;
 
 import io.javaoperatorsdk.operator.processing.dependent.workflow.Condition;
+import io.javaoperatorsdk.operator.processing.dependent.workflow.DetailedCondition;
+import io.javaoperatorsdk.operator.processing.dependent.workflow.NotMetPolicy;
 
 import static io.javaoperatorsdk.operator.api.reconciler.Constants.NO_VALUE_SET;
 
@@ -56,6 +58,18 @@ public @interface Dependent {
   Class<? extends Condition> reconcilePrecondition() default Condition.class;
 
   /**
+   * What happens when the {@link #reconcilePrecondition()} is not met. By default, the secondary
+   * resource is deleted, as are the ones of the dependents depending on it. With {@link
+   * NotMetPolicy#RETAIN}, the secondary resource is left as it is, the dependents depending on it
+   * are not reconciled and not deleted because of it, and the dependent is reported as not ready. A
+   * {@link DetailedCondition} can override this policy at runtime through {@link
+   * DetailedCondition.Result#notMetPolicy()}.
+   *
+   * @return the {@link NotMetPolicy} applied when the reconcile precondition is not met
+   */
+  NotMetPolicy reconcilePreconditionNotMetPolicy() default NotMetPolicy.DELETE;
+
+  /**
    * The condition (if it exists) that needs to become true before further reconciliation of
    * dependents can proceed after the secondary resource associated with this dependent is supposed
    * to have been deleted.
@@ -89,6 +103,19 @@ public @interface Dependent {
    *     one can be
    */
   String[] dependsOn() default {};
+
+  /**
+   * The list of named dependents that need to be processed before this one is considered for
+   * reconciliation. Unlike {@link #dependsOn()}, these dependents don't need to be reconciled or
+   * ready: they might have been deleted or retained because their reconcile precondition was not
+   * met, or not be activated. This is useful to order this dependent after optional ones. If one of
+   * these dependents is deleted because its reconcile precondition is not met, this dependent is
+   * not deleted along with it.
+   *
+   * @return the list (possibly empty) of named dependents that need to be processed before this one
+   *     is reconciled
+   */
+  String[] after() default {};
 
   /**
    * Setting here a name of the event source means that dependent resource will use an event source

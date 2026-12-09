@@ -47,12 +47,11 @@ public class DefaultManagedWorkflow<P extends HasMetadata> implements ManagedWor
     this.orderedSpecs = orderedSpecs;
     for (DependentResourceSpec<?, ?, ?> spec : orderedSpecs) {
       // add cycle detection?
-      if (spec.getDependsOn().isEmpty()) {
+      if (spec.getDependsOn().isEmpty() && spec.getAfter().isEmpty()) {
         topLevelResources.add(spec.getName());
       } else {
-        for (String dependsOn : spec.getDependsOn()) {
-          bottomLevelResources.remove(dependsOn);
-        }
+        spec.getDependsOn().forEach(bottomLevelResources::remove);
+        spec.getAfter().forEach(bottomLevelResources::remove);
       }
     }
   }
@@ -98,6 +97,7 @@ public class DefaultManagedWorkflow<P extends HasMetadata> implements ManagedWor
               .createNodeFrom(spec, dependentResource);
       alreadyResolved.put(dependentResource.name(), node);
       spec.getDependsOn().forEach(depend -> node.addDependsOnRelation(alreadyResolved.get(depend)));
+      spec.getAfter().forEach(after -> node.addAfterRelation(alreadyResolved.get(after)));
     }
 
     final var bottom =
