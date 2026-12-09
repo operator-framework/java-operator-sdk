@@ -19,6 +19,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -36,15 +39,23 @@ import static io.fabric8.kubernetes.client.Config.KUBERNETES_AUTH_TRYKUBECONFIG_
 import static io.fabric8.kubernetes.client.Config.KUBERNETES_NAMESPACE_FILE;
 import static io.javaoperatorsdk.operator.LeaderElectionManager.COORDINATION_GROUP;
 import static io.javaoperatorsdk.operator.LeaderElectionManager.LEASES_RESOURCE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class LeaderElectionManagerTest {
 
   private LeaderElectionManager leaderElectionManager(Object selfSubjectReview) {
-    ControllerManager controllerManager = mock(ControllerManager.class);
+    return leaderElectionManager(selfSubjectReview, mock(ControllerManager.class));
+  }
+
+  private LeaderElectionManager leaderElectionManager(
+      Object selfSubjectReview, ControllerManager controllerManager) {
     final var kubernetesClient = MockKubernetesClient.client(Lease.class, selfSubjectReview);
     when(kubernetesClient.getConfiguration()).thenReturn(Config.autoConfigure(null));
     var configurationService =
@@ -117,8 +128,49 @@ class LeaderElectionManagerTest {
     // the java.lang.Shutdown class lock. If this regression is ever reintroduced, this test
     // method would terminate the JUnit JVM via System.exit(1) instead of failing cleanly.
     final var leaderElectionManager = leaderElectionManager(null);
+    final var exitCount = new AtomicInteger();
+    leaderElectionManager.setExitAction(status -> exitCount.incrementAndGet());
     leaderElectionManager.stop();
     leaderElectionManager.stopLeading();
+    assertFalse(leaderElectionManager.isExitRequested());
+    assertEquals(0, exitCount.get());
+  }
+
+  @Test
+  void stopLeadingRequestsExitOnlyOnce() throws InterruptedException {
+    final var leaderElectionManager = leaderElectionManager(null);
+    final var exits = new CountDownLatch(2);
+    leaderElectionManager.setExitAction(status -> exits.countDown());
+
+    leaderElectionManager.stopLeading();
+    leaderElectionManager.stopLeading();
+
+    assertFalse(exits.await(500, TimeUnit.MILLISECONDS));
+    assertEquals(1, exits.getCount());
+  }
+
+  @Test
+  void startLeadingDoesNotStartEventProcessingAfterExitWasRequested() throws InterruptedException {
+    final var controllerManager = mock(ControllerManager.class);
+    final var leaderElectionManager = leaderElectionManager(null, controllerManager);
+    final var exited = new CountDownLatch(1);
+    leaderElectionManager.setExitAction(status -> exited.countDown());
+
+    leaderElectionManager.stopLeading();
+    assertTrue(exited.await(5, TimeUnit.SECONDS));
+    leaderElectionManager.startLeading();
+
+    verify(controllerManager, never()).startEventProcessing();
+  }
+
+  @Test
+  void startLeadingStartsEventProcessingBeforeExitWasRequested() {
+    final var controllerManager = mock(ControllerManager.class);
+    final var leaderElectionManager = leaderElectionManager(null, controllerManager);
+
+    leaderElectionManager.startLeading();
+
+    verify(controllerManager).startEventProcessing();
   }
 
   @Test
