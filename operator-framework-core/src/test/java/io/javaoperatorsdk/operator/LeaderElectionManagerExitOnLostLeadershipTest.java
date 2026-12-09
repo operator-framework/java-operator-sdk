@@ -29,6 +29,7 @@ import io.fabric8.kubernetes.api.model.authorization.v1.ResourceRuleBuilder;
 import io.fabric8.kubernetes.api.model.authorization.v1.SelfSubjectRulesReview;
 import io.fabric8.kubernetes.api.model.authorization.v1.SubjectRulesReviewStatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
+import io.fabric8.kubernetes.client.KubernetesClientException;
 import io.fabric8.kubernetes.client.server.mock.EnableKubernetesMockClient;
 import io.fabric8.kubernetes.client.server.mock.KubernetesMockServer;
 import io.javaoperatorsdk.operator.api.config.ConfigurationService;
@@ -137,15 +138,21 @@ class LeaderElectionManagerExitOnLostLeadershipTest {
   }
 
   private void takeOverLease(String identity) {
-    client
-        .leases()
-        .inNamespace(NAMESPACE)
-        .withName(LEASE_NAME)
-        .edit(
-            lease -> {
-              lease.getSpec().setHolderIdentity(identity);
-              lease.getSpec().setRenewTime(ZonedDateTime.now(ZoneOffset.UTC));
-              return lease;
-            });
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .ignoreExceptionsMatching(
+            e -> e instanceof KubernetesClientException kce && kce.getCode() == 409)
+        .untilAsserted(
+            () ->
+                client
+                    .leases()
+                    .inNamespace(NAMESPACE)
+                    .withName(LEASE_NAME)
+                    .edit(
+                        lease -> {
+                          lease.getSpec().setHolderIdentity(identity);
+                          lease.getSpec().setRenewTime(ZonedDateTime.now(ZoneOffset.UTC));
+                          return lease;
+                        }));
   }
 }
