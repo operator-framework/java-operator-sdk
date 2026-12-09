@@ -15,6 +15,8 @@
  */
 package io.javaoperatorsdk.operator.api.config;
 
+import java.util.Set;
+
 import org.junit.jupiter.api.Test;
 
 import io.fabric8.kubernetes.api.model.ConfigMap;
@@ -81,6 +83,22 @@ class BaseConfigurationServiceTest {
             tuple(DEFAULT_DEPENDENT, NotMetPolicy.DELETE));
   }
 
+  @Test
+  void readsAfter() {
+    var specs =
+        configurationService
+            .configFor(new NotMetPolicyReconciler())
+            .getWorkflowSpec()
+            .orElseThrow()
+            .getDependentResourceSpecs();
+
+    assertThat(specs)
+        .extracting(DependentResourceSpec::getName, DependentResourceSpec::getAfter)
+        .containsExactlyInAnyOrder(
+            tuple(RETAINED_DEPENDENT, Set.of()),
+            tuple(DEFAULT_DEPENDENT, Set.of(RETAINED_DEPENDENT)));
+  }
+
   private static final String RETAINED_DEPENDENT = "retained";
   private static final String DEFAULT_DEPENDENT = "default";
 
@@ -109,7 +127,8 @@ class BaseConfigurationServiceTest {
         @Dependent(
             type = SecretDependent.class,
             name = DEFAULT_DEPENDENT,
-            reconcilePrecondition = NotMetCondition.class)
+            reconcilePrecondition = NotMetCondition.class,
+            after = RETAINED_DEPENDENT)
       })
   @ControllerConfiguration
   private static class NotMetPolicyReconciler implements Reconciler<ConfigMap> {
