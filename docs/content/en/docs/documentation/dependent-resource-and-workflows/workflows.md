@@ -97,10 +97,16 @@ new WorkflowBuilder<MyCustomResource>()
 ```
 
 When a precondition with `RETAIN` is not met, the secondary resource is neither reconciled nor
-deleted, and the DRs depending on it are neither reconciled nor deleted either. Retained DRs are
-listed by `WorkflowReconcileResult.getRetainedDependents()`. Note that this only applies to the DR's
-own precondition: if a DR it depends on is deleted because its own precondition is not met, the
-retained DR is deleted as well, as usual.
+deleted, and the DRs depending on it are not reconciled and not deleted because of it either.
+Retained DRs are listed by `WorkflowReconcileResult.getRetainedDependents()`. Since their ready
+postcondition is not evaluated, they are also reported as not ready: they are part of
+`getNotReadyDependents()`, and `allDependentResourcesReady()` returns `false` while a DR is
+retained.
+
+Note that this only applies to the DR's own precondition: if a DR it depends on is deleted because
+its own precondition is not met, the retained DR is deleted as well, as usual. Similarly, a DR
+depending on both a retained DR and a DR whose precondition is not met with the default `DELETE`
+policy is deleted.
 
 A `DetailedCondition` can also decide at runtime what should happen, overriding the configured
 policy:
