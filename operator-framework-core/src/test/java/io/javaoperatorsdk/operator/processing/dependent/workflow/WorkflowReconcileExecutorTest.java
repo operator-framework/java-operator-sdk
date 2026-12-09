@@ -281,7 +281,8 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
     Assertions.assertThat(res.getErroredDependents()).isEmpty();
     Assertions.assertThat(res.getReconciledDependents()).containsExactly(dr1);
     Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
-    Assertions.assertThat(res.getNotReadyDependents()).isEmpty();
+    Assertions.assertThat(res.getNotReadyDependents()).containsExactly(drDeleter);
+    Assertions.assertThat(res.allDependentResourcesReady()).isFalse();
   }
 
   @Test
@@ -309,9 +310,31 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  void dependentOnRetainedAndOnDeletedIsDeleted() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var drDeleter3 = new TestDeleterDependent("DR_DELETER_3");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drDeleter3)
+            .dependsOn(drDeleter, drDeleter2)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .notReconciled(drDeleter)
+        .deleted(drDeleter3, drDeleter2)
+        .reconciledInOrder(drDeleter3, drDeleter2);
+    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+  }
+
+  @Test
   @Timeout(10)
   void dependentOnRetainedAndOnReconciledIsNotReconciled() {
-    // the slow dependent only finishes once the retained one has fully finished executing
     var retainedFinished = new CountDownLatch(1);
     var signalingExecutor =
         new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {

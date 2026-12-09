@@ -284,15 +284,9 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
 
   private NotMetPolicy reconcilePreconditionNotMetPolicy(
       DependentResourceNode<?, P> dependentResourceNode) {
-    final DetailedCondition.Result<?> result =
-        getResultFor(dependentResourceNode)
-            .flatMap(r -> r.getConditionResult(Condition.Type.RECONCILE))
-            .orElse(null);
-    if (result == null) {
-      return dependentResourceNode.getReconcilePreconditionNotMetPolicy();
-    }
-    return result
-        .notMetPolicy()
+    return getResultFor(dependentResourceNode)
+        .flatMap(r -> r.getConditionResult(Condition.Type.RECONCILE))
+        .flatMap(r -> ((DetailedCondition.Result<?>) r).notMetPolicy())
         .orElse(dependentResourceNode.getReconcilePreconditionNotMetPolicy());
   }
 
