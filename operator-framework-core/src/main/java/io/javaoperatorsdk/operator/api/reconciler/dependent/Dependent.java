@@ -16,6 +16,8 @@
 package io.javaoperatorsdk.operator.api.reconciler.dependent;
 
 import io.javaoperatorsdk.operator.processing.dependent.workflow.Condition;
+import io.javaoperatorsdk.operator.processing.dependent.workflow.DetailedCondition;
+import io.javaoperatorsdk.operator.processing.dependent.workflow.NotMetPolicy;
 
 import static io.javaoperatorsdk.operator.api.reconciler.Constants.NO_VALUE_SET;
 
@@ -54,6 +56,17 @@ public @interface Dependent {
    *     set
    */
   Class<? extends Condition> reconcilePrecondition() default Condition.class;
+
+  /**
+   * What happens when the {@link #reconcilePrecondition()} is not met. By default, the secondary
+   * resource is deleted, as are the ones of the dependents depending on it. With {@link
+   * NotMetPolicy#RETAIN}, the secondary resource is left as it is, and the dependents depending on
+   * it are neither reconciled nor deleted. A {@link DetailedCondition} can override this policy at
+   * runtime through {@link DetailedCondition.Result#notMetPolicy()}.
+   *
+   * @return the {@link NotMetPolicy} applied when the reconcile precondition is not met
+   */
+  NotMetPolicy reconcilePreconditionNotMetPolicy() default NotMetPolicy.DELETE;
 
   /**
    * The condition (if it exists) that needs to become true before further reconciliation of

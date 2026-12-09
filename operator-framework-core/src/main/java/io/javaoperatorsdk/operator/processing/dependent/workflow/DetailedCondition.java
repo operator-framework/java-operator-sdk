@@ -15,6 +15,8 @@
  */
 package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
+import java.util.Optional;
+
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResource;
@@ -82,6 +84,20 @@ public interface DetailedCondition<R, P extends HasMetadata, T> extends Conditio
       return new DefaultResult<>(success, detail);
     }
 
+    /**
+     * Creates a {@link Result} for a condition that has not been met, specifying what should happen
+     * with the associated secondary resource. This overrides the {@link NotMetPolicy} configured
+     * for the dependent resource. Only taken into account for reconcile preconditions.
+     *
+     * @param detail the extra information that the condition provided during its evaluation
+     * @param notMetPolicy what should happen with the associated secondary resource
+     * @return a {@link Result} for a condition that has not been met
+     * @param <T> the type of the extra information provided by the condition
+     */
+    static <T> Result<T> notMet(T detail, NotMetPolicy notMetPolicy) {
+      return new DefaultResult<>(false, detail, notMetPolicy);
+    }
+
     default String asString() {
       return "Detail: " + getDetail() + " met: " + isSuccess();
     }
@@ -101,5 +117,16 @@ public interface DetailedCondition<R, P extends HasMetadata, T> extends Conditio
      * @return {@code true} if the associated condition was met, {@code false} otherwise
      */
     boolean isSuccess();
+
+    /**
+     * What should happen with the associated secondary resource when the condition is not met,
+     * overriding the {@link NotMetPolicy} configured for the dependent resource. Only taken into
+     * account for reconcile preconditions.
+     *
+     * @return the {@link NotMetPolicy} to apply, or empty to apply the configured one
+     */
+    default Optional<NotMetPolicy> notMetPolicy() {
+      return Optional.empty();
+    }
   }
 }
