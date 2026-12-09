@@ -68,7 +68,7 @@ class RetainPreconditionIT {
     extension.replace(resource);
 
     assertResourcesHaveValue(CHANGED_VALUE);
-    assertThat(reconciler.getLastRetainedDependents()).isEmpty();
+    await().untilAsserted(() -> assertThat(reconciler.getLastRetainedDependents()).isEmpty());
   }
 
   private void assertResourcesHaveValue(String value) {
