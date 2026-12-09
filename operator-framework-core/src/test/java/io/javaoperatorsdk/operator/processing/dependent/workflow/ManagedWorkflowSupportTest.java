@@ -17,6 +17,7 @@ package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.assertj.core.data.Index;
@@ -27,6 +28,7 @@ import io.javaoperatorsdk.operator.OperatorException;
 import io.javaoperatorsdk.operator.api.config.dependent.DependentResourceSpec;
 
 import static io.javaoperatorsdk.operator.processing.dependent.workflow.ManagedWorkflowTestUtils.createDRS;
+import static io.javaoperatorsdk.operator.processing.dependent.workflow.ManagedWorkflowTestUtils.createDRSWithAfter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ManagedWorkflowSupportTest {
@@ -131,6 +133,30 @@ class ManagedWorkflowSupportTest {
         .contains(NAME_3, Index.atIndex(3))
         .contains(NAME_2, Index.atIndex(4))
         .contains(NAME_4, Index.atIndex(5));
+  }
+
+  @Test
+  void orderingConsidersAfter() {
+    assertThat(
+            managedWorkflowSupport.orderAndDetectCycles(
+                List.of(
+                    createDRSWithAfter(NAME_3, Set.of(NAME_1), Set.of(NAME_2)),
+                    createDRSWithAfter(NAME_2, Set.of(), Set.of(NAME_1)),
+                    createDRS(NAME_1))))
+        .map(DependentResourceSpec::getName)
+        .containsExactly(NAME_1, NAME_2, NAME_3);
+  }
+
+  @Test
+  void detectsCyclesAcrossDependsOnAndAfter() {
+    Assertions.assertThrows(
+        OperatorException.class,
+        () ->
+            managedWorkflowSupport.orderAndDetectCycles(
+                List.of(
+                    createDRS(NAME_1),
+                    createDRSWithAfter(NAME_2, Set.of(NAME_1), Set.of(NAME_3)),
+                    createDRS(NAME_3, NAME_2))));
   }
 
   @Test

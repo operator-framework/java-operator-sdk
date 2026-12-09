@@ -29,6 +29,7 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
   private final Class<? extends DependentResource<R, P>> dependentResourceClass;
   private final String name;
   private final Set<String> dependsOn;
+  private final Set<String> after;
   private final Condition<?, ?> readyCondition;
   private final Condition<?, ?> reconcileCondition;
   private final NotMetPolicy reconcileConditionNotMetPolicy;
@@ -68,9 +69,34 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
       Condition<?, ?> deletePostCondition,
       Condition<?, ?> activationCondition,
       String useEventSourceWithName) {
+    this(
+        dependentResourceClass,
+        name,
+        dependsOn,
+        Set.of(),
+        readyCondition,
+        reconcileCondition,
+        reconcileConditionNotMetPolicy,
+        deletePostCondition,
+        activationCondition,
+        useEventSourceWithName);
+  }
+
+  public DependentResourceSpec(
+      Class<? extends DependentResource<R, P>> dependentResourceClass,
+      String name,
+      Set<String> dependsOn,
+      Set<String> after,
+      Condition<?, ?> readyCondition,
+      Condition<?, ?> reconcileCondition,
+      NotMetPolicy reconcileConditionNotMetPolicy,
+      Condition<?, ?> deletePostCondition,
+      Condition<?, ?> activationCondition,
+      String useEventSourceWithName) {
     this.dependentResourceClass = dependentResourceClass;
     this.name = name;
     this.dependsOn = dependsOn;
+    this.after = after == null ? Set.of() : after;
     this.readyCondition = readyCondition;
     this.reconcileCondition = reconcileCondition;
     this.reconcileConditionNotMetPolicy = reconcileConditionNotMetPolicy;
@@ -115,6 +141,10 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
 
   public Set<String> getDependsOn() {
     return dependsOn;
+  }
+
+  public Set<String> getAfter() {
+    return after;
   }
 
   @SuppressWarnings("rawtypes")

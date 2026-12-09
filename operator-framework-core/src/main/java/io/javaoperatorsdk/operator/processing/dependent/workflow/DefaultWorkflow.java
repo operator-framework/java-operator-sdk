@@ -91,11 +91,14 @@ class DefaultWorkflow<P extends HasMetadata> implements Workflow<P> {
     final var map = new HashMap<String, DependentResourceNode>(nodes.size());
     for (DependentResourceNode node : nodes) {
       // add cycle detection?
-      if (node.getDependsOn().isEmpty()) {
+      if (node.getDependsOn().isEmpty() && node.getAfter().isEmpty()) {
         topLevelResources.add(node);
       } else {
         for (DependentResourceNode dependsOn : (List<DependentResourceNode>) node.getDependsOn()) {
           bottomLevelResource.remove(dependsOn);
+        }
+        for (DependentResourceNode after : (List<DependentResourceNode>) node.getAfter()) {
+          bottomLevelResource.remove(after);
         }
       }
       map.put(node.getDependentResource().name(), node);

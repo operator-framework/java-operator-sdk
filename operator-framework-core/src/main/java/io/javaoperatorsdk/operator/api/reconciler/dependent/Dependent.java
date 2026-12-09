@@ -105,6 +105,19 @@ public @interface Dependent {
   String[] dependsOn() default {};
 
   /**
+   * The list of named dependents that need to be processed before this one is considered for
+   * reconciliation. Unlike {@link #dependsOn()}, these dependents don't need to be reconciled or
+   * ready: they might have been deleted or retained because their reconcile precondition was not
+   * met, or not be activated. This is useful to order this dependent after optional ones. If one of
+   * these dependents is deleted because its reconcile precondition is not met, this dependent is
+   * not deleted along with it.
+   *
+   * @return the list (possibly empty) of named dependents that need to be processed before this one
+   *     is reconciled
+   */
+  String[] after() default {};
+
+  /**
    * Setting here a name of the event source means that dependent resource will use an event source
    * registered with that name. So won't create one. This is helpful if more dependent resources
    * created for the same type, and want to share a common event source.
