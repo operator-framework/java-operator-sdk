@@ -26,6 +26,8 @@ reconciliation process.
 - **Dependent resource** (DR) - are the resources being managed in a given reconciliation logic.
 - **Depends-on relation** - a `B` DR depends on another `A` DR if `B` needs to be reconciled
   after `A`.
+- **After relation** - a `B` DR is after another `A` DR if `B` needs to be reconciled after `A`
+  has been processed, even if `A` is not reconciled, see [below](#after-relation).
 - **Reconcile precondition** - is a condition on a given DR that needs to be become true before the
   DR is reconciled. This also allows to define optional resources that would, for example, only be
   created if a flag in a custom resource `.spec` has some specific value. By default, the DR is
@@ -128,6 +130,49 @@ public class IngressCondition
   }
 }
 ```
+
+### After relation
+
+A depends-on relation means that `B` is only reconciled once `A` is reconciled and ready, and that
+`B` is deleted if `A`'s reconcile precondition is not met. This does not fit when `A` is optional:
+for example, a TLS `Secret` that is only created if TLS is enabled, and a `Deployment` that should
+wait for the `Secret` if there is one, but should be reconciled in any case. The after relation
+covers this case:
+
+```java
+@Workflow(dependents = {
+    @Dependent(name = "tls-secret", type = TlsSecretDependentResource.class,
+        reconcilePrecondition = TlsEnabledCondition.class),
+    @Dependent(type = DeploymentDependentResource.class, after = "tls-secret")
+})
+```
+
+or, for standalone workflows:
+
+```java
+new WorkflowBuilder<MyCustomResource>()
+    .addDependentResourceAndConfigure(tlsSecretDR)
+    .withReconcilePrecondition(new TlsEnabledCondition())
+    .addDependentResourceAndConfigure(deploymentDR)
+    .after(tlsSecretDR)
+    .build();
+```
+
+`B` is considered for reconciliation once all the DRs it is after have been processed:
+
+| `A`'s outcome | `B` |
+|---|---|
+| reconciled, ready or not | is reconciled |
+| reconcile precondition not met, and `A` deleted with its delete postcondition met | is reconciled, not deleted along with `A` |
+| reconcile precondition not met with the `RETAIN` policy | is reconciled |
+| activation condition not met | is reconciled |
+| error | is not reconciled |
+| not processed, e.g. because a DR `A` depends on is not ready | is not reconciled |
+
+Since `B` doesn't wait for `A` to be ready, `B`'s own conditions can check what they need from `A`,
+for example a generated hostname. Both relations can be combined, `C` depending on `A` and being
+after `B`, but a DR cannot both depend on and be after the same DR. Deletion and cleanup happen in
+reverse order: if both `A` and `B` are deleted, `B` is deleted first.
 
 ## Defining Workflows
 

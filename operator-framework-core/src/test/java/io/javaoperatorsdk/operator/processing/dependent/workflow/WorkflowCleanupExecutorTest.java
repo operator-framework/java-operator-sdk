@@ -91,6 +91,26 @@ class WorkflowCleanupExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  void cleanUpInReverseOrderOfAfter() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(dd1)
+            .addDependentResourceAndConfigure(dd2)
+            .after(dd1)
+            .addDependentResourceAndConfigure(dd3)
+            .dependsOn(dd1)
+            .after(dd2)
+            .build();
+
+    var res = workflow.cleanup(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).reconciledInOrder(dd3, dd2, dd1);
+    Assertions.assertThat(res.getDeleteCalledOnDependents())
+        .containsExactlyInAnyOrder(dd1, dd2, dd3);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+  }
+
+  @Test
   void dontDeleteIfDependentErrored() {
     var workflow =
         new WorkflowBuilder<TestCustomResource>()

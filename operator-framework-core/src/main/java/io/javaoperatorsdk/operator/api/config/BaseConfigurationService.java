@@ -102,6 +102,7 @@ public class BaseConfigurationService extends AbstractConfigurationService {
               dependentType,
               dependentName,
               Set.of(dependent.dependsOn()),
+              Set.of(dependent.after()),
               Utils.instantiate(dependent.readyPostcondition(), Condition.class, context),
               Utils.instantiate(dependent.reconcilePrecondition(), Condition.class, context),
               dependent.reconcilePreconditionNotMetPolicy(),
