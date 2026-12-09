@@ -167,11 +167,10 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
       final var dependentResource = dependentResourceNode.getDependentResource();
       log.debug("Reconciling for primary: {} node: {} ", primaryID, dependentResourceNode);
       ReconcileResult reconcileResult = dependentResource.reconcile(primary, context);
-      final var detailBuilder = createOrGetResultFor(dependentResourceNode);
 
       boolean isReadyPostconditionMet =
           isConditionMet(dependentResourceNode.getReadyPostcondition(), dependentResourceNode);
-      detailBuilder.withReconcileResult(reconcileResult).markAsVisited();
+      markAsReconciled(dependentResourceNode, reconcileResult);
       if (isReadyPostconditionMet) {
         log.debug(
             "Setting already reconciled for: {} primaryID: {}", dependentResourceNode, primaryID);
@@ -206,7 +205,7 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
         deletePostConditionMet =
             isConditionMet(dependentResourceNode.getDeletePostcondition(), dependentResourceNode);
       }
-      createOrGetResultFor(dependentResourceNode).markAsVisited();
+      markAsVisited(dependentResourceNode);
       if (deletePostConditionMet) {
         handleDependentDeleted(dependentResourceNode);
       }

@@ -102,14 +102,14 @@ class WorkflowCleanupExecutor<P extends HasMetadata> extends AbstractWorkflowExe
         final var dependentResource = dependentResourceNode.getDependentResource();
         if (dependentResource.isDeletable()) {
           ((Deleter<P>) dependentResource).delete(primary, context);
-          createOrGetResultFor(dependentResourceNode).markAsDeleted();
+          markAsDeleted(dependentResourceNode);
         }
 
         deletePostConditionMet =
             isConditionMet(dependentResourceNode.getDeletePostcondition(), dependentResourceNode);
       }
 
-      createOrGetResultFor(dependentResourceNode).markAsVisited();
+      markAsVisited(dependentResourceNode);
 
       if (deletePostConditionMet) {
         handleDependentCleaned(dependentResourceNode);
