@@ -31,6 +31,11 @@ class DefaultWorkflowReconcileResult extends BaseWorkflowResult implements Workf
     return listFilteredBy(detail -> detail.reconcileResult() != null);
   }
 
+  @Override
+  public List<DependentResource> getRetainedDependents() {
+    return listFilteredBy(Detail::retained);
+  }
+
   public List<DependentResource> getNotReadyDependents() {
     return listFilteredBy(detail -> !detail.isConditionWithTypeMet(Condition.Type.READY));
   }

@@ -157,10 +157,21 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
           isConditionMet(dependentResourceNode.getActivationCondition(), dependentResourceNode);
       registerOrDeregisterEventSourceBasedOnActivation(
           activationConditionMet, dependentResourceNode);
-      if (!activationConditionMet
-          || !isConditionMet(
-              dependentResourceNode.getReconcilePrecondition(), dependentResourceNode)) {
+      if (!activationConditionMet) {
         conditionNotMetNodes.add(dependentResourceNode);
+        return;
+      }
+      if (!isConditionMet(
+          dependentResourceNode.getReconcilePrecondition(), dependentResourceNode)) {
+        if (reconcilePreconditionNotMetPolicy(dependentResourceNode) == NotMetPolicy.RETAIN) {
+          log.debug(
+              "Retaining, reconcile precondition not met for: {} primaryID: {}",
+              dependentResourceNode,
+              primaryID);
+          createOrGetResultFor(dependentResourceNode).markAsRetained().markAsVisited();
+        } else {
+          conditionNotMetNodes.add(dependentResourceNode);
+        }
         return;
       }
 
@@ -264,7 +275,25 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
   private boolean allParentsReconciledAndReady(DependentResourceNode<?, ?> dependentResourceNode) {
     return dependentResourceNode.getDependsOn().isEmpty()
         || dependentResourceNode.getDependsOn().stream()
-            .allMatch(d -> alreadyVisited(d) && isReady(d));
+            .allMatch(d -> alreadyVisited(d) && isReady(d) && !isRetained(d));
+  }
+
+  private boolean isRetained(DependentResourceNode<?, P> dependentResourceNode) {
+    return getResultFlagFor(dependentResourceNode, BaseWorkflowResult.DetailBuilder::isRetained);
+  }
+
+  private NotMetPolicy reconcilePreconditionNotMetPolicy(
+      DependentResourceNode<?, P> dependentResourceNode) {
+    final DetailedCondition.Result<?> result =
+        getResultFor(dependentResourceNode)
+            .flatMap(r -> r.getConditionResult(Condition.Type.RECONCILE))
+            .orElse(null);
+    if (result == null) {
+      return dependentResourceNode.getReconcilePreconditionNotMetPolicy();
+    }
+    return result
+        .notMetPolicy()
+        .orElse(dependentResourceNode.getReconcilePreconditionNotMetPolicy());
   }
 
   private boolean hasErroredParent(DependentResourceNode<?, ?> dependentResourceNode) {
