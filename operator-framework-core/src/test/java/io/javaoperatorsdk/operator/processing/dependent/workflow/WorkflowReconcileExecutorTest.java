@@ -38,6 +38,7 @@ import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.javaoperatorsdk.operator.AggregatedOperatorException;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResource;
+import io.javaoperatorsdk.operator.api.reconciler.dependent.ReconcileResult;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.managed.ManagedWorkflowAndDependentResourceContext;
 import io.javaoperatorsdk.operator.processing.event.EventSourceRetriever;
 import io.javaoperatorsdk.operator.sample.simple.TestCustomResource;
@@ -261,6 +262,153 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
     Assertions.assertThat(res.getNotReadyDependents()).isEmpty();
     res.getDependentConditionResult(dr1, Condition.Type.RECONCILE, String.class)
         .ifPresentOrElse(s -> assertEquals(result, s), org.junit.jupiter.api.Assertions::fail);
+  }
+
+  @Test
+  void retainedIfReconcilePreconditionNotMetWithRetainPolicy() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(dr1)
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).reconciled(dr1).notReconciled(drDeleter);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(dr1);
+    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+    Assertions.assertThat(res.getNotReadyDependents()).isEmpty();
+  }
+
+  @Test
+  void dependentsOfRetainedAreNeitherReconciledNorDeleted() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var drDeleter3 = new TestDeleterDependent("DR_DELETER_3");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(dr1)
+            .addDependentResourceAndConfigure(drDeleter)
+            .dependsOn(dr1)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .dependsOn(drDeleter)
+            .addDependentResourceAndConfigure(drDeleter3)
+            .dependsOn(drDeleter2)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).reconciled(dr1).notReconciled(drDeleter, drDeleter2, drDeleter3);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(dr1);
+    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+  }
+
+  @Test
+  @Timeout(10)
+  void dependentOnRetainedAndOnReconciledIsNotReconciled() {
+    var retained = new CountDownLatch(1);
+    Condition<?, TestCustomResource> notMetSignalingCondition =
+        (dependentResource, primary, context) -> {
+          retained.countDown();
+          return false;
+        };
+    var slowDependent =
+        new TestDependent("SLOW") {
+          @Override
+          public ReconcileResult<ConfigMap> reconcile(
+              TestCustomResource primary, Context<TestCustomResource> context) {
+            try {
+              if (!retained.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the precondition was never evaluated");
+              }
+              // let the retained dependent finish before this one does
+              Thread.sleep(200);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              throw new IllegalStateException(e);
+            }
+            return super.reconcile(primary, context);
+          }
+        };
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(slowDependent)
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetSignalingCondition, NotMetPolicy.RETAIN)
+            .addDependentResourceAndConfigure(dr2)
+            .dependsOn(slowDependent, drDeleter)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).reconciled(slowDependent).notReconciled(drDeleter, dr2);
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(slowDependent);
+    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+  }
+
+  @Test
+  void notMetPolicyFromConditionResultOverridesConfiguredPolicy() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    final var retainDetail = "paused";
+    var retainingCondition =
+        new DetailedCondition<ConfigMap, TestCustomResource, String>() {
+          @Override
+          public Result<String> detailedIsMet(
+              DependentResource<ConfigMap, TestCustomResource> dependentResource,
+              TestCustomResource primary,
+              Context<TestCustomResource> context) {
+            return Result.notMet(retainDetail, NotMetPolicy.RETAIN);
+          }
+        };
+    var deletingCondition =
+        new DetailedCondition<ConfigMap, TestCustomResource, String>() {
+          @Override
+          public Result<String> detailedIsMet(
+              DependentResource<ConfigMap, TestCustomResource> dependentResource,
+              TestCustomResource primary,
+              Context<TestCustomResource> context) {
+            return Result.notMet("disabled", NotMetPolicy.DELETE);
+          }
+        };
+
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(retainingCondition)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .withReconcilePrecondition(deletingCondition, NotMetPolicy.RETAIN)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).notReconciled(drDeleter).deleted(drDeleter2);
+    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+    Assertions.assertThat(
+            res.getDependentConditionResult(drDeleter, Condition.Type.RECONCILE, String.class))
+        .contains(retainDetail);
+  }
+
+  @Test
+  void retainPolicyDoesNotPreventDeleteCascadingFromDependsOn() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .dependsOn(drDeleter)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .reconciledInOrder(drDeleter2, drDeleter)
+        .deleted(drDeleter2, drDeleter);
+    Assertions.assertThat(res.getRetainedDependents()).isEmpty();
   }
 
   @Test
