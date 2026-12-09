@@ -20,7 +20,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -309,23 +311,25 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   @Test
   @Timeout(10)
   void dependentOnRetainedAndOnReconciledIsNotReconciled() {
-    var retained = new CountDownLatch(1);
-    Condition<?, TestCustomResource> notMetSignalingCondition =
-        (dependentResource, primary, context) -> {
-          retained.countDown();
-          return false;
+    // the slow dependent only finishes once the retained one has fully finished executing
+    var retainedFinished = new CountDownLatch(1);
+    var signalingExecutor =
+        new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+          @Override
+          protected void afterExecute(Runnable r, Throwable t) {
+            retainedFinished.countDown();
+          }
         };
+    when(mockContext.getWorkflowExecutorService()).thenReturn(signalingExecutor);
     var slowDependent =
         new TestDependent("SLOW") {
           @Override
           public ReconcileResult<ConfigMap> reconcile(
               TestCustomResource primary, Context<TestCustomResource> context) {
             try {
-              if (!retained.await(5, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("the precondition was never evaluated");
+              if (!retainedFinished.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the retained dependent never finished");
               }
-              // let the retained dependent finish before this one does
-              Thread.sleep(200);
             } catch (InterruptedException e) {
               Thread.currentThread().interrupt();
               throw new IllegalStateException(e);
@@ -337,16 +341,20 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
         new WorkflowBuilder<TestCustomResource>()
             .addDependentResource(slowDependent)
             .addDependentResourceAndConfigure(drDeleter)
-            .withReconcilePrecondition(notMetSignalingCondition, NotMetPolicy.RETAIN)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
             .addDependentResourceAndConfigure(dr2)
             .dependsOn(slowDependent, drDeleter)
             .build();
 
-    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+    try {
+      var res = workflow.reconcile(new TestCustomResource(), mockContext);
 
-    assertThat(executionHistory).reconciled(slowDependent).notReconciled(drDeleter, dr2);
-    Assertions.assertThat(res.getReconciledDependents()).containsExactly(slowDependent);
-    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+      assertThat(executionHistory).reconciled(slowDependent).notReconciled(drDeleter, dr2);
+      Assertions.assertThat(res.getReconciledDependents()).containsExactly(slowDependent);
+      Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+    } finally {
+      signalingExecutor.shutdownNow();
+    }
   }
 
   @Test
