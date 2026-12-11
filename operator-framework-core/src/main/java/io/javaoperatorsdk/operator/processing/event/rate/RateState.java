@@ -15,36 +15,8 @@
  */
 package io.javaoperatorsdk.operator.processing.event.rate;
 
-import io.javaoperatorsdk.operator.processing.event.rate.RateLimiter.RateLimitState;
-
-class RateState implements RateLimitState {
-
-  private long lastRefreshNanos;
-  private int count;
-
-  public static RateState initialState() {
-    return new RateState(System.nanoTime(), 0);
-  }
-
-  RateState(long lastRefreshNanos, int count) {
-    this.lastRefreshNanos = lastRefreshNanos;
-    this.count = count;
-  }
-
-  public void increaseCount() {
-    count = count + 1;
-  }
-
-  public void reset(long nowNanos) {
-    lastRefreshNanos = nowNanos;
-    count = 0;
-  }
-
-  public long getLastRefreshNanos() {
-    return lastRefreshNanos;
-  }
-
-  public int getCount() {
-    return count;
-  }
-}
+/**
+ * @deprecated Use {@link SlidingWindowRateState} instead.
+ */
+@Deprecated
+class RateState extends SlidingWindowRateState {}
