@@ -108,6 +108,43 @@ class MappersTest {
     assertThat(res).contains(ResourceID.fromResource(primary));
   }
 
+  @Test
+  void fromDefaultAnnotationsMapsValidPrimaryType() {
+    var secondary =
+        configMapWithPrimaryType(
+            HasMetadata.getApiVersion(TestCustomResource.class)
+                + "/"
+                + HasMetadata.getKind(TestCustomResource.class));
+
+    var res =
+        Mappers.fromDefaultAnnotations(TestCustomResource.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).containsExactly(new ResourceID("primary", "default"));
+  }
+
+  @Test
+  void fromDefaultAnnotationsIgnoresInvalidPrimaryType() {
+    var secondary = configMapWithPrimaryType("invalid");
+
+    var res =
+        Mappers.fromDefaultAnnotations(TestCustomResource.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).isEmpty();
+  }
+
+  private static ConfigMap configMapWithPrimaryType(String primaryType) {
+    return new ConfigMapBuilder()
+        .withMetadata(
+            new ObjectMetaBuilder()
+                .withName("test1")
+                .withNamespace("default")
+                .addToAnnotations(Mappers.DEFAULT_ANNOTATION_FOR_NAME, "primary")
+                .addToAnnotations(Mappers.DEFAULT_ANNOTATION_FOR_NAMESPACE, "default")
+                .addToAnnotations(Mappers.DEFAULT_ANNOTATION_FOR_PRIMARY_TYPE, primaryType)
+                .build())
+        .build();
+  }
+
   private static ConfigMap getConfigMap(TestCustomResource primary) {
     return new ConfigMapBuilder()
         .withMetadata(

@@ -146,13 +146,21 @@ public class Mappers {
 
         if (gvkSimple != null
             && !expectedGvkString.equals(gvkSimple)
-            && !GroupVersionKind.fromString(gvkSimple).equals(expectedGvk)) {
+            && !matchesGvk(gvkSimple, expectedGvk)) {
           return Set.of();
         }
 
         return Set.of(new ResourceID(name, namespace));
       }
     };
+  }
+
+  private static boolean matchesGvk(String gvk, GroupVersionKind expectedGvk) {
+    try {
+      return GroupVersionKind.fromString(gvk).equals(expectedGvk);
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
   }
 
   public static ResourceID fromString(String cacheKey) {
