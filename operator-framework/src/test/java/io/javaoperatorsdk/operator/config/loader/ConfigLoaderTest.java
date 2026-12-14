@@ -268,8 +268,7 @@ class ConfigLoaderTest {
   // -- rate limiter -----------------------------------------------------------
 
   @Test
-  @SuppressWarnings("deprecation")
-  void applyControllerConfigsPreservesRateLimiterType() {
+  void applyControllerConfigsConfiguresLinearRateLimiter() {
     var refreshPeriod = Duration.ofSeconds(3);
     var loader =
         new ConfigLoader(

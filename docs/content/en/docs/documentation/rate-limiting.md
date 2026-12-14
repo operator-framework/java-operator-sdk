@@ -17,9 +17,8 @@ Rate limiting is configured per controller, see [ControllerConfiguration](https:
 
 ## Default rate limiter
 
-The SDK uses `LinearRateLimiter` by default for compatibility with existing
-applications. This deprecated class delegates to
-[`SlidingWindowRateLimiter`](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework-core/src/main/java/io/javaoperatorsdk/operator/processing/event/rate/SlidingWindowRateLimiter.java).
+The default rate limiter is
+[`LinearRateLimiter`](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework-core/src/main/java/io/javaoperatorsdk/operator/processing/event/rate/LinearRateLimiter.java).
 
 To configure it, use the `@RateLimited` annotation on your `Reconciler` class. The following
 configuration allows each resource up to two reconciliation submissions in any rolling
@@ -35,8 +34,7 @@ public class MyReconciler implements Reconciler<MyCR> {
 
 A resource can use both permits in quick succession. Once it uses both, its next
 reconciliation is eligible three seconds after the older submission. Each resource
-has its own rate limit. If you change the permit limit with `initFrom`, submissions
-already recorded in the rolling window count toward the new limit.
+has its own rate limit.
 
 ## Custom Rate Limiter
 

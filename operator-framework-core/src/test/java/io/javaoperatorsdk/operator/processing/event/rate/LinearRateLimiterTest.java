@@ -19,26 +19,39 @@ import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import io.javaoperatorsdk.operator.processing.event.rate.RateLimiter.RateLimitState;
 
-class SlidingWindowRateLimiterTest {
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+class LinearRateLimiterTest {
 
   private static final Duration PERIOD = Duration.ofSeconds(3);
   private long nowNanos;
 
   @Test
   void enforcesRollingLimitAcrossWindowBoundary() {
-    assertRollingLimitAcrossWindowBoundary(new SlidingWindowRateLimiter(PERIOD, 2, () -> nowNanos));
-  }
+    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
+    var state = limiter.initState();
 
-  @Test
-  void defaultRateLimiterEnforcesRollingLimitAcrossWindowBoundary() {
-    assertRollingLimitAcrossWindowBoundary(new LinearRateLimiter(PERIOD, 2, () -> nowNanos));
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(2900);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(150);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    advanceMillis(10);
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(2840));
+
+    advanceMillis(2839);
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1));
+    advanceMillis(1);
+    assertThat(limiter.isLimited(state)).isEmpty();
+    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(150));
   }
 
   @Test
   void acceptsSparseTrafficWithMaximumPermitLimit() {
-    var limiter = new SlidingWindowRateLimiter(PERIOD, Integer.MAX_VALUE, () -> nowNanos);
+    var limiter = new LinearRateLimiter(PERIOD, Integer.MAX_VALUE, () -> nowNanos);
     var state = limiter.initState();
 
     assertThat(limiter.isLimited(state)).isEmpty();
@@ -48,20 +61,19 @@ class SlidingWindowRateLimiterTest {
   }
 
   @Test
-  void firstGrantAllocatesOneTimestampPerResource() throws ReflectiveOperationException {
-    var limiter = new SlidingWindowRateLimiter(PERIOD, 100_000, () -> nowNanos);
-    var grants = SlidingWindowRateState.class.getDeclaredField("grants");
-    grants.setAccessible(true);
+  void firstGrantAllocatesOneTimestampPerResource() {
+    var limiter = new LinearRateLimiter(PERIOD, 100_000, () -> nowNanos);
 
     for (var resource = 0; resource < 1_000; resource++) {
       var state = limiter.initState();
+      assertThat(state.getGrantCapacity()).isZero();
       assertThat(limiter.isLimited(state)).isEmpty();
-      assertThat((long[]) grants.get(state)).hasSize(1);
+      assertThat(state.getGrantCapacity()).isOne();
     }
   }
 
   @Test
-  void existingLinearRateStateHonorsLowerLimitAfterFirstGrant() {
+  void existingStateHonorsLowerLimitAfterFirstGrant() {
     var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
     var state = limiter.initState();
 
@@ -110,7 +122,7 @@ class SlidingWindowRateLimiterTest {
 
   @Test
   void permitsBurstsIndependentlyForEachResource() {
-    var limiter = new SlidingWindowRateLimiter(PERIOD, 2, () -> nowNanos);
+    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
     var first = limiter.initState();
     var second = limiter.initState();
 
@@ -127,7 +139,7 @@ class SlidingWindowRateLimiterTest {
 
   @Test
   void returnsRemainingTimeForSinglePermit() {
-    var limiter = new SlidingWindowRateLimiter(PERIOD, 1, () -> nowNanos);
+    var limiter = new LinearRateLimiter(PERIOD, 1, () -> nowNanos);
     var state = limiter.initState();
 
     assertThat(limiter.isLimited(state)).isEmpty();
@@ -140,7 +152,7 @@ class SlidingWindowRateLimiterTest {
 
   @Test
   void expiredGrantDoesNotReduceCapacityWhenTheBufferWasNotFull() {
-    var limiter = new SlidingWindowRateLimiter(PERIOD, 2, () -> nowNanos);
+    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
     var state = limiter.initState();
 
     assertThat(limiter.isLimited(state)).isEmpty();
@@ -152,29 +164,19 @@ class SlidingWindowRateLimiterTest {
 
   @Test
   void rateLimitCanBeTurnedOff() {
-    var limiter = SlidingWindowRateLimiter.deactivatedRateLimiter();
+    var limiter = LinearRateLimiter.deactivatedRateLimiter();
     var state = limiter.initState();
 
     assertThat(limiter.isLimited(state)).isEmpty();
     assertThat(limiter.isLimited(state)).isEmpty();
   }
 
-  private void assertRollingLimitAcrossWindowBoundary(RateLimiter<?> limiter) {
-    var state = limiter.initState();
+  @Test
+  void rejectsStateFromAnotherRateLimiterType() {
+    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
+    var state = new RateLimitState() {};
 
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(2900);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(150);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(10);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(2840));
-
-    advanceMillis(2839);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1));
-    advanceMillis(1);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(150));
+    assertThatIllegalArgumentException().isThrownBy(() -> limiter.isLimited(state));
   }
 
   private void advanceMillis(long millis) {

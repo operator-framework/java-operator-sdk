@@ -21,22 +21,20 @@ import java.util.function.LongSupplier;
 
 import io.javaoperatorsdk.operator.api.config.AnnotationConfigurable;
 
-/**
- * @deprecated Use {@link SlidingWindowRateLimiter} instead.
- */
-@Deprecated
+/** Limits reconciliation submissions per resource over a rolling time window. */
 public class LinearRateLimiter
     implements RateLimiter<RateState>, AnnotationConfigurable<RateLimited> {
 
   /** To turn off rate limiting set limit for period to a non-positive number */
-  public static final int NO_LIMIT_PERIOD = SlidingWindowRateLimiter.NO_LIMIT_PERIOD;
+  public static final int NO_LIMIT_PERIOD = -1;
 
-  public static final int DEFAULT_REFRESH_PERIOD_SECONDS =
-      SlidingWindowRateLimiter.DEFAULT_REFRESH_PERIOD_SECONDS;
+  public static final int DEFAULT_REFRESH_PERIOD_SECONDS = 10;
   public static final Duration DEFAULT_REFRESH_PERIOD =
-      SlidingWindowRateLimiter.DEFAULT_REFRESH_PERIOD;
+      Duration.ofSeconds(DEFAULT_REFRESH_PERIOD_SECONDS);
 
-  private final SlidingWindowRateLimiter delegate;
+  private final LongSupplier nanoTime;
+  private Duration refreshPeriod;
+  private int limitForPeriod;
 
   public static LinearRateLimiter deactivatedRateLimiter() {
     return new LinearRateLimiter();
@@ -51,15 +49,22 @@ public class LinearRateLimiter
   }
 
   LinearRateLimiter(Duration refreshPeriod, int limitForPeriod, LongSupplier nanoTime) {
-    delegate = new SlidingWindowRateLimiter(refreshPeriod, limitForPeriod, nanoTime);
+    this.nanoTime = nanoTime;
+    this.refreshPeriod = refreshPeriod;
+    this.limitForPeriod = limitForPeriod;
   }
 
   @Override
   public Optional<Duration> isLimited(RateLimitState rateLimitState) {
-    if (!isActivated() || !(rateLimitState instanceof RateState)) {
+    if (!(rateLimitState instanceof RateState actualState)) {
+      throw new IllegalArgumentException("Expected a RateState created by LinearRateLimiter");
+    }
+    if (!isActivated()) {
       return Optional.empty();
     }
-    return delegate.isLimited(rateLimitState);
+    var waitNanos =
+        actualState.tryAcquire(nanoTime.getAsLong(), refreshPeriod.toNanos(), limitForPeriod);
+    return waitNanos == 0 ? Optional.empty() : Optional.of(Duration.ofNanos(waitNanos));
   }
 
   @Override
@@ -69,18 +74,19 @@ public class LinearRateLimiter
 
   @Override
   public void initFrom(RateLimited configuration) {
-    delegate.initFrom(configuration);
+    this.refreshPeriod = Duration.of(configuration.within(), configuration.unit().toChronoUnit());
+    this.limitForPeriod = configuration.maxReconciliations();
   }
 
   public boolean isActivated() {
-    return delegate.isActivated();
+    return limitForPeriod > 0;
   }
 
   public int getLimitForPeriod() {
-    return delegate.getLimitForPeriod();
+    return limitForPeriod;
   }
 
   public Duration getRefreshPeriod() {
-    return delegate.getRefreshPeriod();
+    return refreshPeriod;
   }
 }
