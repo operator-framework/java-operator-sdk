@@ -181,7 +181,7 @@ public class PerResourcePollingEventSource<R, P extends HasMetadata, ID>
     var resourceID = ResourceID.fromResource(resource);
     var scheduledPoll = scheduledFutures.remove(resourceID);
     if (scheduledPoll != null) {
-      log.debug("Canceling scheduledFuture for resource: {}", resource);
+      log.debug("Canceling scheduledFuture for resource: {}", resourceID);
       scheduledPoll.future().cancel(true);
     }
     handleDelete(resourceID);

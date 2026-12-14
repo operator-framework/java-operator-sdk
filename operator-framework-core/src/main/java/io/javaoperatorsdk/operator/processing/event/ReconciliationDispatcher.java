@@ -334,7 +334,7 @@ class ReconciliationDispatcher<P extends HasMetadata> {
     if (log.isDebugEnabled()) {
       log.debug("Updating resource; with SSA: {}", useSSA);
     }
-    log.trace("Resource before update: {}", resource);
+    log.trace("Resource before update: {}", ResourceID.fromResource(resource));
 
     final var finalizerName = configuration().getFinalizerName();
     if (useSSA && controller.useFinalizer()) {
@@ -385,7 +385,10 @@ class ReconciliationDispatcher<P extends HasMetadata> {
     }
 
     public R patchStatus(Context<R> context, R resource, R originalResource) {
-      log.trace("Patching status for resource: {} with ssa: {}", resource, useSSA);
+      log.trace(
+          "Patching status for resource: {} with ssa: {}",
+          ResourceID.fromResource(resource),
+          useSSA);
       if (useSSA) {
         return context
             .resourceOperations()

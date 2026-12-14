@@ -116,7 +116,7 @@ final class PostExecutionControl<R extends HasMetadata> {
         + "onlyFinalizerHandled="
         + finalizerRemoved
         + ", updatedCustomResource="
-        + updatedCustomResource
+        + (updatedCustomResource == null ? null : ResourceID.fromResource(updatedCustomResource))
         + ", runtimeException="
         + runtimeException
         + '}';
