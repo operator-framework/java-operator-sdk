@@ -32,7 +32,7 @@ import io.javaoperatorsdk.operator.api.config.ConfigurationService;
 import io.javaoperatorsdk.operator.api.config.ConfigurationServiceOverrider;
 import io.javaoperatorsdk.operator.api.config.ControllerConfigurationOverrider;
 import io.javaoperatorsdk.operator.api.reconciler.Constants;
-import io.javaoperatorsdk.operator.processing.event.rate.LinearRateLimiter;
+import io.javaoperatorsdk.operator.processing.event.rate.SlidingWindowRateLimiter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -268,7 +268,7 @@ class ConfigLoaderTest {
   // -- rate limiter -----------------------------------------------------------
 
   @Test
-  void applyControllerConfigsConfiguresLinearRateLimiter() {
+  void applyControllerConfigsConfiguresSlidingWindowRateLimiter() {
     var refreshPeriod = Duration.ofSeconds(3);
     var loader =
         new ConfigLoader(
@@ -284,7 +284,7 @@ class ConfigLoaderTest {
 
     assertThat(overrider.build().getRateLimiter())
         .isInstanceOfSatisfying(
-            LinearRateLimiter.class,
+            SlidingWindowRateLimiter.class,
             limiter -> {
               assertThat(limiter.getRefreshPeriod()).isEqualTo(refreshPeriod);
               assertThat(limiter.getLimitForPeriod()).isEqualTo(2);

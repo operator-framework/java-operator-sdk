@@ -17,11 +17,15 @@ package io.javaoperatorsdk.operator.processing.event.rate;
 
 import java.time.Duration;
 import java.util.Optional;
-import java.util.function.LongSupplier;
 
 import io.javaoperatorsdk.operator.api.config.AnnotationConfigurable;
 
-/** Limits reconciliation submissions per resource over a rolling time window. */
+/**
+ * A rate limiter that limits the number of permissions per fixed time window.
+ *
+ * @deprecated Use {@link SlidingWindowRateLimiter} for rolling-window rate limits.
+ */
+@Deprecated
 public class LinearRateLimiter
     implements RateLimiter<RateState>, AnnotationConfigurable<RateLimited> {
 
@@ -32,7 +36,6 @@ public class LinearRateLimiter
   public static final Duration DEFAULT_REFRESH_PERIOD =
       Duration.ofSeconds(DEFAULT_REFRESH_PERIOD_SECONDS);
 
-  private final LongSupplier nanoTime;
   private Duration refreshPeriod;
   private int limitForPeriod;
 
@@ -45,31 +48,31 @@ public class LinearRateLimiter
   }
 
   public LinearRateLimiter(Duration refreshPeriod, int limitForPeriod) {
-    this(refreshPeriod, limitForPeriod, System::nanoTime);
-  }
-
-  LinearRateLimiter(Duration refreshPeriod, int limitForPeriod, LongSupplier nanoTime) {
-    this.nanoTime = nanoTime;
     this.refreshPeriod = refreshPeriod;
     this.limitForPeriod = limitForPeriod;
   }
 
   @Override
   public Optional<Duration> isLimited(RateLimitState rateLimitState) {
-    if (!(rateLimitState instanceof RateState actualState)) {
-      throw new IllegalArgumentException("Expected a RateState created by LinearRateLimiter");
-    }
-    if (!isActivated()) {
+    if (!isActivated() || !(rateLimitState instanceof RateState actualState)) {
       return Optional.empty();
     }
-    var waitNanos =
-        actualState.tryAcquire(nanoTime.getAsLong(), refreshPeriod.toNanos(), limitForPeriod);
-    return waitNanos == 0 ? Optional.empty() : Optional.of(Duration.ofNanos(waitNanos));
+    var now = System.nanoTime();
+    var periodNanos = refreshPeriod.toNanos();
+    var elapsedNanos = now - actualState.getLastRefreshNanos();
+    if (elapsedNanos > periodNanos) {
+      actualState.reset(now);
+    }
+    if (actualState.getCount() < limitForPeriod) {
+      actualState.increaseCount();
+      return Optional.empty();
+    }
+    return Optional.of(Duration.ofNanos(Math.max(0, periodNanos - elapsedNanos)));
   }
 
   @Override
   public RateState initState() {
-    return new RateState();
+    return RateState.initialState();
   }
 
   @Override

@@ -19,45 +19,32 @@ import io.javaoperatorsdk.operator.processing.event.rate.RateLimiter.RateLimitSt
 
 class RateState implements RateLimitState {
 
-  private long[] grants;
-  private int firstGrantIndex;
-  private int size;
+  private long lastRefreshNanos;
+  private int count;
 
-  long tryAcquire(long now, long periodNanos, int limit) {
-    while (size > 0 && now - grants[firstGrantIndex] >= periodNanos) {
-      firstGrantIndex = grantIndex(1);
-      size--;
-    }
-    if (size >= limit) {
-      var elapsedNanos = now - grants[grantIndex(size - limit)];
-      return periodNanos - elapsedNanos;
-    }
-    if (grants == null) {
-      grants = new long[1];
-    } else if (size == grants.length) {
-      grow(limit);
-    }
-    grants[grantIndex(size)] = now;
-    size++;
-    return 0;
+  public static RateState initialState() {
+    return new RateState(System.nanoTime(), 0);
   }
 
-  int getGrantCapacity() {
-    return grants == null ? 0 : grants.length;
+  RateState(long lastRefreshNanos, int count) {
+    this.lastRefreshNanos = lastRefreshNanos;
+    this.count = count;
   }
 
-  private int grantIndex(int offset) {
-    var remaining = grants.length - firstGrantIndex;
-    return offset < remaining ? firstGrantIndex + offset : offset - remaining;
+  public void increaseCount() {
+    count = count + 1;
   }
 
-  private void grow(int limit) {
-    var capacity = grants.length;
-    var expanded = new long[capacity + Math.min(capacity, limit - capacity)];
-    var remaining = capacity - firstGrantIndex;
-    System.arraycopy(grants, firstGrantIndex, expanded, 0, remaining);
-    System.arraycopy(grants, 0, expanded, remaining, firstGrantIndex);
-    grants = expanded;
-    firstGrantIndex = 0;
+  public void reset(long nowNanos) {
+    lastRefreshNanos = nowNanos;
+    count = 0;
+  }
+
+  public long getLastRefreshNanos() {
+    return lastRefreshNanos;
+  }
+
+  public int getCount() {
+    return count;
   }
 }

@@ -17,175 +17,92 @@ package io.javaoperatorsdk.operator.processing.event.rate;
 
 import java.time.Duration;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import io.javaoperatorsdk.operator.processing.event.rate.RateLimiter.RateLimitState;
-
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 class LinearRateLimiterTest {
 
-  private static final Duration PERIOD = Duration.ofSeconds(3);
-  private long nowNanos;
+  public static final Duration REFRESH_PERIOD = Duration.ofMillis(300);
+  private RateState state;
 
-  @Test
-  void enforcesRollingLimitAcrossWindowBoundary() {
-    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
-    var state = limiter.initState();
-
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(2900);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(150);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(10);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(2840));
-
-    advanceMillis(2839);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1));
-    advanceMillis(1);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(150));
+  @BeforeEach
+  void initState() {
+    state = RateState.initialState();
   }
 
   @Test
-  void acceptsSparseTrafficWithMaximumPermitLimit() {
-    var limiter = new LinearRateLimiter(PERIOD, Integer.MAX_VALUE, () -> nowNanos);
-    var state = limiter.initState();
+  void acquirePermissionForNewResource() {
+    var rl = new LinearRateLimiter(REFRESH_PERIOD, 2);
+    var res = rl.isLimited(state);
+    assertThat(res).isEmpty();
+    res = rl.isLimited(state);
+    assertThat(res).isEmpty();
 
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(3000);
-    assertThat(limiter.isLimited(state)).isEmpty();
+    res = rl.isLimited(state);
+    assertThat(res).isNotEmpty();
   }
 
   @Test
-  void firstGrantAllocatesOneTimestampPerResource() {
-    var limiter = new LinearRateLimiter(PERIOD, 100_000, () -> nowNanos);
+  void returnsMinimalDurationToAcquirePermission() {
+    var rl = new LinearRateLimiter(REFRESH_PERIOD, 1);
+    var res = rl.isLimited(state);
+    assertThat(res).isEmpty();
 
-    for (var resource = 0; resource < 1_000; resource++) {
-      var state = limiter.initState();
-      assertThat(state.getGrantCapacity()).isZero();
-      assertThat(limiter.isLimited(state)).isEmpty();
-      assertThat(state.getGrantCapacity()).isOne();
-    }
+    res = rl.isLimited(state);
+
+    assertThat(res).isPresent();
+    assertThat(res.get()).isLessThanOrEqualTo(REFRESH_PERIOD);
+    // the whole period is still ahead of us, so the reported wait must be close to it
+    assertThat(res.get()).isGreaterThan(REFRESH_PERIOD.dividedBy(2));
   }
 
   @Test
-  void existingStateHonorsLowerLimitAfterFirstGrant() {
-    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
-    var state = limiter.initState();
+  void reportedDurationIsTheTimeRemainingNotTheTimeElapsed() throws InterruptedException {
+    var rl = new LinearRateLimiter(REFRESH_PERIOD, 1);
+    assertThat(rl.isLimited(state)).isEmpty();
 
-    assertThat(limiter.isLimited(state)).isEmpty();
-    limiter.initFrom(SinglePermit.class.getAnnotation(RateLimited.class));
+    var justAfterLimit = rl.isLimited(state).orElseThrow();
+    Thread.sleep(REFRESH_PERIOD.toMillis() / 2);
+    var halfWayThroughPeriod = rl.isLimited(state).orElseThrow();
 
-    assertThat(limiter.getLimitForPeriod()).isEqualTo(1);
-    assertThat(limiter.isLimited(state)).contains(PERIOD);
-    advanceMillis(3000);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).contains(PERIOD);
+    // as the refresh period elapses, less time remains until a permission is available again
+    assertThat(halfWayThroughPeriod).isLessThan(justAfterLimit);
   }
 
   @Test
-  void loweringLimitWaitsForEnoughGrantsToExpire() {
-    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
-    var state = limiter.initState();
+  void resetsPeriodAfterLimit() throws InterruptedException {
+    var rl = new LinearRateLimiter(REFRESH_PERIOD, 1);
+    var res = rl.isLimited(state);
+    assertThat(res).isEmpty();
+    res = rl.isLimited(state);
+    assertThat(res).isPresent();
 
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(1000);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    limiter.initFrom(SinglePermit.class.getAnnotation(RateLimited.class));
+    // sleep plus some slack
+    Thread.sleep(REFRESH_PERIOD.toMillis() + REFRESH_PERIOD.toMillis() / 3);
 
-    assertThat(limiter.isLimited(state)).contains(PERIOD);
-    advanceMillis(2000);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1000));
-    advanceMillis(1000);
-    assertThat(limiter.isLimited(state)).isEmpty();
-  }
-
-  @Test
-  void raisingLimitPreservesGrantsWhenHistoryWraps() {
-    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
-    var state = limiter.initState();
-
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(1000);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(2000);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    limiter.initFrom(ThreePermits.class.getAnnotation(RateLimited.class));
-
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1000));
-  }
-
-  @Test
-  void permitsBurstsIndependentlyForEachResource() {
-    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
-    var first = limiter.initState();
-    var second = limiter.initState();
-
-    assertThat(limiter.isLimited(first)).isEmpty();
-    assertThat(limiter.isLimited(first)).isEmpty();
-    assertThat(limiter.isLimited(first)).contains(PERIOD);
-    assertThat(limiter.isLimited(second)).isEmpty();
-
-    advanceMillis(3000);
-    assertThat(limiter.isLimited(first)).isEmpty();
-    assertThat(limiter.isLimited(first)).isEmpty();
-    assertThat(limiter.isLimited(first)).contains(PERIOD);
-  }
-
-  @Test
-  void returnsRemainingTimeForSinglePermit() {
-    var limiter = new LinearRateLimiter(PERIOD, 1, () -> nowNanos);
-    var state = limiter.initState();
-
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).contains(PERIOD);
-    advanceMillis(1500);
-    assertThat(limiter.isLimited(state)).contains(Duration.ofMillis(1500));
-    advanceMillis(1500);
-    assertThat(limiter.isLimited(state)).isEmpty();
-  }
-
-  @Test
-  void expiredGrantDoesNotReduceCapacityWhenTheBufferWasNotFull() {
-    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
-    var state = limiter.initState();
-
-    assertThat(limiter.isLimited(state)).isEmpty();
-    advanceMillis(3001);
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).contains(PERIOD);
+    res = rl.isLimited(state);
+    assertThat(res).isEmpty();
   }
 
   @Test
   void rateLimitCanBeTurnedOff() {
-    var limiter = LinearRateLimiter.deactivatedRateLimiter();
-    var state = limiter.initState();
+    var rl = new LinearRateLimiter(REFRESH_PERIOD, LinearRateLimiter.NO_LIMIT_PERIOD);
 
-    assertThat(limiter.isLimited(state)).isEmpty();
-    assertThat(limiter.isLimited(state)).isEmpty();
+    var res = rl.isLimited(state);
+
+    assertThat(res).isEmpty();
   }
 
   @Test
-  void rejectsStateFromAnotherRateLimiterType() {
-    var limiter = new LinearRateLimiter(PERIOD, 2, () -> nowNanos);
-    var state = new RateLimitState() {};
+  void expiredPeriodIsResetEvenIfLimitWasNotReached() {
+    var rl = new LinearRateLimiter(REFRESH_PERIOD, 2);
+    var staleState =
+        new RateState(System.nanoTime() - REFRESH_PERIOD.multipliedBy(10).toNanos(), 1);
 
-    assertThatIllegalArgumentException().isThrownBy(() -> limiter.isLimited(state));
+    assertThat(rl.isLimited(staleState)).isEmpty();
+    assertThat(rl.isLimited(staleState)).isEmpty();
+    assertThat(rl.isLimited(staleState)).isPresent();
   }
-
-  private void advanceMillis(long millis) {
-    nowNanos += Duration.ofMillis(millis).toNanos();
-  }
-
-  @RateLimited(maxReconciliations = 1, within = 3)
-  private static class SinglePermit {}
-
-  @RateLimited(maxReconciliations = 3, within = 3)
-  private static class ThreePermits {}
 }

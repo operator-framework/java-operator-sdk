@@ -18,7 +18,7 @@ Rate limiting is configured per controller, see [ControllerConfiguration](https:
 ## Default rate limiter
 
 The default rate limiter is
-[`LinearRateLimiter`](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework-core/src/main/java/io/javaoperatorsdk/operator/processing/event/rate/LinearRateLimiter.java).
+[`SlidingWindowRateLimiter`](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework-core/src/main/java/io/javaoperatorsdk/operator/processing/event/rate/SlidingWindowRateLimiter.java).
 
 To configure it, use the `@RateLimited` annotation on your `Reconciler` class. The following
 configuration allows each resource up to two reconciliation submissions in any rolling
