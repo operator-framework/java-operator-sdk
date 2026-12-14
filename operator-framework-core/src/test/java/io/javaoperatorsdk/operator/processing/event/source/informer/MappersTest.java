@@ -24,6 +24,7 @@ import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.javaoperatorsdk.operator.TestUtils;
+import io.javaoperatorsdk.operator.processing.GroupVersionKind;
 import io.javaoperatorsdk.operator.processing.event.ResourceID;
 import io.javaoperatorsdk.operator.sample.simple.TestCustomResource;
 import io.javaoperatorsdk.operator.sample.simple.TestCustomResourceOtherV1;
@@ -120,6 +121,26 @@ class MappersTest {
         Mappers.fromDefaultAnnotations(TestCustomResource.class).toPrimaryResourceIDs(secondary);
 
     assertThat(res).containsExactly(new ResourceID("primary", "default"));
+  }
+
+  @Test
+  void fromDefaultAnnotationsMapsPrimaryTypeMatchingAfterParsing() {
+    assertThat(GroupVersionKind.gvkFor(ConfigMap.class).toGVKString()).isNotEqualTo("v1/ConfigMap");
+    var secondary = configMapWithPrimaryType("v1/ConfigMap");
+
+    var res = Mappers.fromDefaultAnnotations(ConfigMap.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).containsExactly(new ResourceID("primary", "default"));
+  }
+
+  @Test
+  void fromDefaultAnnotationsIgnoresDifferentPrimaryType() {
+    var secondary = configMapWithPrimaryType("v1/ConfigMap");
+
+    var res =
+        Mappers.fromDefaultAnnotations(TestCustomResource.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).isEmpty();
   }
 
   @Test

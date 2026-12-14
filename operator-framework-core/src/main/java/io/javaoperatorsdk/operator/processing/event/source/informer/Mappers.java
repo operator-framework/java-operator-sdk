@@ -166,9 +166,10 @@ public class Mappers {
       return GroupVersionKind.fromString(gvk).equals(expectedGvk);
     } catch (IllegalArgumentException e) {
       log.warn(
-          "Cannot parse primary type '{}' from '{}' on resource {}, ignoring it: {}",
+          "Cannot parse primary type '{}' from '{}' on {} {}, ignoring it: {}",
           gvk,
           typeKey,
+          resource.getKind(),
           ResourceID.fromResource(resource),
           e.getMessage());
       return false;
