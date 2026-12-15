@@ -20,7 +20,12 @@ import java.util.Optional;
 
 import io.javaoperatorsdk.operator.api.config.AnnotationConfigurable;
 
-/** A simple rate limiter that limits the number of permission for a time interval. */
+/**
+ * A rate limiter that limits the number of permissions per fixed time window.
+ *
+ * @deprecated Use {@link SlidingWindowRateLimiter} for rolling-window rate limits.
+ */
+@Deprecated
 public class LinearRateLimiter
     implements RateLimiter<RateState>, AnnotationConfigurable<RateLimited> {
 
