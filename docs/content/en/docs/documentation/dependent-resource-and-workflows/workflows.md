@@ -173,8 +173,10 @@ Since `B` doesn't wait for `A` to be ready, `B`'s own conditions can check what 
 for example a generated hostname. Both relations can be combined, `C` depending on `A` and being
 after `B`, but a DR cannot both depend on and be after the same DR.
 
-On cleanup, and when both `A` and `B` are deleted because the reconcile precondition of a DR they
-depend on is not met, `B` is deleted before `A`. However, if `A` and `B` are deleted because their
+On cleanup, and when both `A` and `B` are deleted because the reconcile precondition of the same
+DR they both (transitively) depend on is not met, `B` is deleted before `A`. If `A` and `B` are
+deleted because the reconcile preconditions of different DRs are not met, their deletion order is
+not guaranteed. Also, if `A` and `B` are deleted because their
 own reconcile preconditions are not met, `A` is processed, and so deleted, first: `B`'s
 precondition is only evaluated once `A` has been processed.
 
@@ -327,15 +329,18 @@ demonstrated using examples:
 ### Rules
 
 1. A workflow is a Directed Acyclic Graph (DAG) build from the DRs and their associated
-   `depends-on` relations.
-2. Root nodes, i.e. nodes in the graph that do not depend on other nodes are reconciled first,
-   in a parallel manner.
+   `depends-on` and `after` relations.
+2. Root nodes, i.e. nodes in the graph that neither depend on nor are after other nodes, are
+   reconciled first, in a parallel manner.
 3. A DR is reconciled if it does not depend on any other DRs, or *ALL* the DRs it depends on are
-   reconciled and ready. If a DR defines a reconcile pre-condition and/or an activation condition,
+   reconciled and ready. A DR that is after other DRs is additionally only reconciled once all
+   those DRs have been processed, see [After Relation](#after-relation). If a DR defines a reconcile pre-condition and/or an activation condition,
    then these condition must become `true` before the DR is reconciled.
 4. A DR is considered *ready* if it got successfully reconciled and any ready post-condition it
    might define is `true`.
-5. If a DR's reconcile pre-condition is not met, this DR is deleted. All the DRs that depend
+5. If a DR's reconcile pre-condition is not met, this DR is deleted, unless the pre-condition
+   uses the `RETAIN` policy, in which case the DR and the DRs that depend on it are neither
+   reconciled nor deleted. All the DRs that depend
    on the dependent resource are also recursively deleted. This implies that
    DRs are deleted in reverse order compared the one in which they are reconciled. The reason
    for this behavior is (Will make a more detailed blog post about the design decision, much deeper
@@ -411,9 +416,9 @@ is not met, just for the whole workflow.
 
 ### Rules
 
-1. Delete is called on a DR if there is no DR that depends on it
-2. If a DR has DRs that depend on it, it will only be deleted if all these DRs are successfully
-   deleted without error and any delete post-condition is `true`.
+1. Delete is called on a DR if there is no DR that depends on it or is after it
+2. If a DR has DRs that depend on it or are after it, it will only be deleted if all these DRs are
+   successfully deleted without error and any delete post-condition is `true`.
 3. A DR is "manually" deleted (i.e. it's `Deleter.delete` method is called) if it implements the
    `Deleter` interface but does not implement `GarbageCollected`. If a DR does not implement
    `Deleter` interface, it is considered as deleted automatically.

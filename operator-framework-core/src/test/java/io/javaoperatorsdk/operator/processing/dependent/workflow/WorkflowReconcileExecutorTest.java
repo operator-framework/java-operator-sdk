@@ -625,6 +625,33 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  void afterOrderNotReversedWhenDeletedThroughDifferentPreconditions() {
+    var drDeleterY = new TestDeleterDependent("DR_DELETER_Y");
+    var drA = new TestDeleterDependent("DR_A");
+    var drB = new TestDeleterDependent("DR_B");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drA)
+            .dependsOn(drDeleter)
+            .addDependentResourceAndConfigure(drDeleterY)
+            .withReconcilePrecondition(notMetCondition)
+            .after(drA)
+            .addDependentResourceAndConfigure(drB)
+            .dependsOn(drDeleterY)
+            .after(drA)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .deleted(drA, drB, drDeleter, drDeleterY)
+        .reconciledInOrder(drA, drB, drDeleterY);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+  }
+
+  @Test
   void ownPreconditionsNotMetDeletedInAfterOrder() {
     var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
     var workflow =
