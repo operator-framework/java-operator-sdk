@@ -111,7 +111,8 @@ public @interface Dependent {
    * ready: they might have been deleted or retained because their reconcile precondition was not
    * met, or not be activated. This is useful to order this dependent after optional ones. If one of
    * these dependents is deleted because its reconcile precondition is not met, this dependent is
-   * not deleted along with it.
+   * not deleted along with it. If one of these dependents fails, or is not processed at all, for
+   * example because a dependent it depends on is not ready, this dependent is not reconciled.
    *
    * @return the list (possibly empty) of named dependents that need to be processed before this one
    *     is reconciled

@@ -176,7 +176,7 @@ new WorkflowBuilder<MyCustomResource>()
 | reconciled, ready or not | is reconciled |
 | reconcile precondition not met, and `A` deleted with its delete postcondition met | is reconciled, not deleted along with `A` |
 | reconcile precondition not met with the `RETAIN` policy | is reconciled |
-| activation condition not met | is reconciled |
+| activation condition not met, and the DRs depending on `A` deleted with their delete postconditions met | is reconciled |
 | error | is not reconciled |
 | not processed, e.g. because a DR `A` depends on is not ready | is not reconciled |
 
