@@ -177,7 +177,7 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
               "Retaining, reconcile precondition not met for: {} primaryID: {}",
               dependentResourceNode,
               primaryID);
-          createOrGetResultFor(dependentResourceNode).markAsRetained().markAsVisited();
+          markAsRetainedAndVisited(dependentResourceNode);
           handleAfterDependentsReconcile(dependentResourceNode);
         } else {
           conditionNotMetNodes.add(dependentResourceNode);

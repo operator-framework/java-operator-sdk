@@ -110,6 +110,11 @@ abstract class AbstractWorkflowExecutor<P extends HasMetadata> {
     return new BaseWorkflowResult.DetailBuilder<>();
   }
 
+  protected synchronized void markAsRetainedAndVisited(
+      DependentResourceNode<?, P> dependentResourceNode) {
+    createOrGetResultFor(dependentResourceNode).markAsRetained().markAsVisited();
+  }
+
   protected synchronized Optional<BaseWorkflowResult.DetailBuilder<?>> getResultFor(
       DependentResourceNode<?, P> dependentResourceNode) {
     return Optional.ofNullable(results.get(dependentResourceNode));
