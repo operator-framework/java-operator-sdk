@@ -142,7 +142,7 @@ public class ManagedWorkflowSupport {
 
   private boolean isReadyForVisit(
       DependentResourceSpec dr, Set<String> alreadyVisited, String alreadyPresentName) {
-    for (var name : dr.getDependsOn()) {
+    for (var name : predecessors(dr)) {
       if (name.equals(alreadyPresentName)) {
         continue;
       }
@@ -153,10 +153,19 @@ public class ManagedWorkflowSupport {
     return true;
   }
 
+  private static Set<String> predecessors(DependentResourceSpec<?, ?, ?> spec) {
+    if (spec.getAfter().isEmpty()) {
+      return spec.getDependsOn();
+    }
+    final var predecessors = new HashSet<>(spec.getDependsOn());
+    predecessors.addAll(spec.getAfter());
+    return predecessors;
+  }
+
   private Set<DependentResourceSpec> getTopDependentResources(
       List<DependentResourceSpec> dependentResourceSpecs) {
     return dependentResourceSpecs.stream()
-        .filter(r -> r.getDependsOn().isEmpty())
+        .filter(r -> predecessors(r).isEmpty())
         .collect(Collectors.toSet());
   }
 
@@ -170,7 +179,7 @@ public class ManagedWorkflowSupport {
     // then populate the reverse depends on information
     dependentResourceSpecs.forEach(
         spec ->
-            spec.getDependsOn()
+            predecessors(spec)
                 .forEach(
                     name -> {
                       final var drInfo = infos.get(name);

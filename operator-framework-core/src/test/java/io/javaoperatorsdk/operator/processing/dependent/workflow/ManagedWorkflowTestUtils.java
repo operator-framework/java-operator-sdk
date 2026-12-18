@@ -37,6 +37,22 @@ public class ManagedWorkflowTestUtils {
         EmptyTestDependentResource.class, name, Set.of(dependOns), null, null, null, null, null);
   }
 
+  @SuppressWarnings("unchecked")
+  public static DependentResourceSpec createDRSWithAfter(
+      String name, Set<String> dependsOn, Set<String> after) {
+    return new DependentResourceSpec(
+        EmptyTestDependentResource.class,
+        name,
+        dependsOn,
+        after,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null);
+  }
+
   public static DependentResourceSpec createDRSWithTraits(
       String name, Class<?>... dependentResourceTraits) {
     final var spy = Mockito.mock(DependentResourceSpec.class);
