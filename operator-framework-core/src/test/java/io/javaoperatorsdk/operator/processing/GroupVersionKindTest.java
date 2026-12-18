@@ -154,5 +154,10 @@ class GroupVersionKindTest {
   void apiVersionWithTooManySegmentsIsRejected() {
     assertThrows(
         IllegalArgumentException.class, () -> new GroupVersionKind("apps/v1/extra", "Deployment"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new GroupVersionKind("apps/v1/", "Deployment"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new GroupVersionKind("apps/v1//", "Deployment"));
+    assertThrows(IllegalArgumentException.class, () -> new GroupVersionKind("apps/", "Deployment"));
   }
 }

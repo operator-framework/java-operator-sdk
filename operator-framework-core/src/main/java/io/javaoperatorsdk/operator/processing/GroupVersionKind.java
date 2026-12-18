@@ -32,11 +32,11 @@ public class GroupVersionKind {
 
   public GroupVersionKind(String apiVersion, String kind) {
     this.kind = kind;
-    String[] groupAndVersion = apiVersion.split(SEPARATOR);
+    String[] groupAndVersion = apiVersion.split(SEPARATOR, -1);
     if (groupAndVersion.length == 1) {
       this.group = null;
       this.version = groupAndVersion[0];
-    } else if (groupAndVersion.length == 2) {
+    } else if (groupAndVersion.length == 2 && !groupAndVersion[1].isBlank()) {
       // core resources have an empty group (e.g. "/v1" or Fabric8's @Group("")); normalize it
       // to null so it matches the representation produced by fromString("v1/ConfigMap")
       this.group = groupAndVersion[0].isBlank() ? null : groupAndVersion[0];
