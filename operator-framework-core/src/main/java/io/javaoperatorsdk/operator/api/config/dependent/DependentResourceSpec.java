@@ -22,6 +22,7 @@ import java.util.Set;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResource;
 import io.javaoperatorsdk.operator.processing.dependent.workflow.Condition;
+import io.javaoperatorsdk.operator.processing.dependent.workflow.NotMetPolicy;
 
 public class DependentResourceSpec<R, P extends HasMetadata, C> {
 
@@ -30,6 +31,7 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
   private final Set<String> dependsOn;
   private final Condition<?, ?> readyCondition;
   private final Condition<?, ?> reconcileCondition;
+  private final NotMetPolicy reconcileConditionNotMetPolicy;
   private final Condition<?, ?> deletePostCondition;
   private final Condition<?, ?> activationCondition;
   private final String useEventSourceWithName;
@@ -44,11 +46,34 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
       Condition<?, ?> deletePostCondition,
       Condition<?, ?> activationCondition,
       String useEventSourceWithName) {
+    this(
+        dependentResourceClass,
+        name,
+        dependsOn,
+        readyCondition,
+        reconcileCondition,
+        NotMetPolicy.DELETE,
+        deletePostCondition,
+        activationCondition,
+        useEventSourceWithName);
+  }
+
+  public DependentResourceSpec(
+      Class<? extends DependentResource<R, P>> dependentResourceClass,
+      String name,
+      Set<String> dependsOn,
+      Condition<?, ?> readyCondition,
+      Condition<?, ?> reconcileCondition,
+      NotMetPolicy reconcileConditionNotMetPolicy,
+      Condition<?, ?> deletePostCondition,
+      Condition<?, ?> activationCondition,
+      String useEventSourceWithName) {
     this.dependentResourceClass = dependentResourceClass;
     this.name = name;
     this.dependsOn = dependsOn;
     this.readyCondition = readyCondition;
     this.reconcileCondition = reconcileCondition;
+    this.reconcileConditionNotMetPolicy = reconcileConditionNotMetPolicy;
     this.deletePostCondition = deletePostCondition;
     this.activationCondition = activationCondition;
     this.useEventSourceWithName = useEventSourceWithName;
@@ -100,6 +125,10 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
   @SuppressWarnings("rawtypes")
   public Condition getReconcileCondition() {
     return reconcileCondition;
+  }
+
+  public NotMetPolicy getReconcileConditionNotMetPolicy() {
+    return reconcileConditionNotMetPolicy;
   }
 
   @SuppressWarnings("rawtypes")
