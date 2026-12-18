@@ -19,6 +19,9 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.javaoperatorsdk.operator.processing.GroupVersionKind;
 import io.javaoperatorsdk.operator.processing.event.ResourceID;
@@ -27,6 +30,8 @@ import io.javaoperatorsdk.operator.processing.event.source.SecondaryToPrimaryMap
 import static io.javaoperatorsdk.operator.ReconcilerUtilsInternal.getGroup;
 
 public class Mappers {
+
+  private static final Logger log = LoggerFactory.getLogger(Mappers.class);
 
   public static final String DEFAULT_ANNOTATION_FOR_NAME = "io.javaoperatorsdk/primary-name";
   public static final String DEFAULT_ANNOTATION_FOR_NAMESPACE =
@@ -146,13 +151,29 @@ public class Mappers {
 
         if (gvkSimple != null
             && !expectedGvkString.equals(gvkSimple)
-            && !GroupVersionKind.fromString(gvkSimple).equals(expectedGvk)) {
+            && !matchesGvk(gvkSimple, expectedGvk, resource, typeKey)) {
           return Set.of();
         }
 
         return Set.of(new ResourceID(name, namespace));
       }
     };
+  }
+
+  private static boolean matchesGvk(
+      String gvk, GroupVersionKind expectedGvk, HasMetadata resource, String typeKey) {
+    try {
+      return GroupVersionKind.fromString(gvk).equals(expectedGvk);
+    } catch (IllegalArgumentException e) {
+      log.warn(
+          "Cannot parse primary type '{}' from '{}' on {} {}, ignoring it: {}",
+          gvk,
+          typeKey,
+          resource.getKind(),
+          ResourceID.fromResource(resource),
+          e.getMessage());
+      return false;
+    }
   }
 
   public static ResourceID fromString(String cacheKey) {

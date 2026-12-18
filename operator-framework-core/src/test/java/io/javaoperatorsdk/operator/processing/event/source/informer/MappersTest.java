@@ -24,6 +24,7 @@ import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.fabric8.kubernetes.api.model.ObjectMetaBuilder;
 import io.javaoperatorsdk.operator.TestUtils;
+import io.javaoperatorsdk.operator.processing.GroupVersionKind;
 import io.javaoperatorsdk.operator.processing.event.ResourceID;
 import io.javaoperatorsdk.operator.sample.simple.TestCustomResource;
 import io.javaoperatorsdk.operator.sample.simple.TestCustomResourceOtherV1;
@@ -106,6 +107,63 @@ class MappersTest {
             .toPrimaryResourceIDs(secondary);
 
     assertThat(res).contains(ResourceID.fromResource(primary));
+  }
+
+  @Test
+  void fromDefaultAnnotationsMapsValidPrimaryType() {
+    var secondary =
+        configMapWithPrimaryType(
+            HasMetadata.getApiVersion(TestCustomResource.class)
+                + "/"
+                + HasMetadata.getKind(TestCustomResource.class));
+
+    var res =
+        Mappers.fromDefaultAnnotations(TestCustomResource.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).containsExactly(new ResourceID("primary", "default"));
+  }
+
+  @Test
+  void fromDefaultAnnotationsMapsPrimaryTypeMatchingAfterParsing() {
+    assertThat(GroupVersionKind.gvkFor(ConfigMap.class).toGVKString()).isNotEqualTo("v1/ConfigMap");
+    var secondary = configMapWithPrimaryType("v1/ConfigMap");
+
+    var res = Mappers.fromDefaultAnnotations(ConfigMap.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).containsExactly(new ResourceID("primary", "default"));
+  }
+
+  @Test
+  void fromDefaultAnnotationsIgnoresDifferentPrimaryType() {
+    var secondary = configMapWithPrimaryType("v1/ConfigMap");
+
+    var res =
+        Mappers.fromDefaultAnnotations(TestCustomResource.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).isEmpty();
+  }
+
+  @Test
+  void fromDefaultAnnotationsIgnoresInvalidPrimaryType() {
+    var secondary = configMapWithPrimaryType("invalid");
+
+    var res =
+        Mappers.fromDefaultAnnotations(TestCustomResource.class).toPrimaryResourceIDs(secondary);
+
+    assertThat(res).isEmpty();
+  }
+
+  private static ConfigMap configMapWithPrimaryType(String primaryType) {
+    return new ConfigMapBuilder()
+        .withMetadata(
+            new ObjectMetaBuilder()
+                .withName("test1")
+                .withNamespace("default")
+                .addToAnnotations(Mappers.DEFAULT_ANNOTATION_FOR_NAME, "primary")
+                .addToAnnotations(Mappers.DEFAULT_ANNOTATION_FOR_NAMESPACE, "default")
+                .addToAnnotations(Mappers.DEFAULT_ANNOTATION_FOR_PRIMARY_TYPE, primaryType)
+                .build())
+        .build();
   }
 
   private static ConfigMap getConfigMap(TestCustomResource primary) {
