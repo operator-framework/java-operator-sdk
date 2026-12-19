@@ -179,11 +179,10 @@ public class PrimaryUpdateAndCacheUtils {
     if (log.isDebugEnabled()) {
       log.debug("Update and cache: {}", ResourceID.fromResource(resourceToUpdate));
     }
-    P modified = null;
     int retryIndex = 0;
     while (true) {
       try {
-        modified = modificationFunction.apply(resourceToUpdate);
+        var modified = modificationFunction.apply(resourceToUpdate);
         modified
             .getMetadata()
             .setResourceVersion(resourceToUpdate.getMetadata().getResourceVersion());
@@ -195,7 +194,8 @@ public class PrimaryUpdateAndCacheUtils {
                 ResourceID.fromResource(resourceToUpdate), updated, resourceToUpdate);
         return updated;
       } catch (KubernetesClientException e) {
-        log.trace("Exception during patch for resource: {}", resourceToUpdate);
+        log.trace(
+            "Exception during patch for resource: {}", ResourceID.fromResource(resourceToUpdate));
         retryIndex++;
         // only retry on conflict (409) and unprocessable content (422) which
         // can happen if JSON Patch is not a valid request since there was
@@ -207,7 +207,6 @@ public class PrimaryUpdateAndCacheUtils {
           throw e;
         }
         if (retryIndex > maxRetry) {
-          log.warn("Retry exhausted, last desired resource: {}", modified);
           throw new OperatorException(
               "Exceeded maximum ("
                   + maxRetry
@@ -362,7 +361,7 @@ public class PrimaryUpdateAndCacheUtils {
         }
         return client.resource(resource).edit(resourceChangesOperator);
       } catch (KubernetesClientException e) {
-        log.trace("Exception during patch for resource: {}", resource);
+        log.trace("Exception during patch for resource: {}", ResourceID.fromResource(resource));
         retryIndex++;
         // only retry on conflict (409) and unprocessable content (422) which
         // can happen if JSON Patch is not a valid request since there was
