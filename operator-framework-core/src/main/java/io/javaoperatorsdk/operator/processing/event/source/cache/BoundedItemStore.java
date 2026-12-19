@@ -139,7 +139,7 @@ public class BoundedItemStore<R extends HasMetadata> implements ItemStore<R> {
     log.debug("Fetching resource from server for key: {}", key);
     var newRes = resourceFetcher.fetchResource(key);
     synchronized (this) {
-      log.debug("Fetched resource: {}", newRes);
+      log.debug("Fetched resource for key: {}, found: {}", key, newRes != null);
       if (!existingMinimalResources.containsKey(key)) {
         // the resource was removed (deleted) while fetching, must not be resurrected
         return null;

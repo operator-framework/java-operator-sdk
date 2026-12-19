@@ -1217,7 +1217,7 @@ public class ResourceOperations<P extends HasMetadata> {
         }
         return write.apply(resource);
       } catch (KubernetesClientException e) {
-        log.trace("Exception during patch for resource: {}", resource);
+        log.trace("Exception during patch for resource: {}", ResourceID.fromResource(resource));
         retryIndex++;
         if (!retriedCode.test(e.getCode())) {
           throw e;
