@@ -21,7 +21,7 @@
 
   <groupId>io.javaoperatorsdk</groupId>
   <artifactId>java-operator-sdk</artifactId>
-  <version>5.7.2-SNAPSHOT</version>
+  <version>999-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>Operator SDK for Java</name>
   <description>Java SDK for implementing Kubernetes operators</description>
@@ -100,8 +100,8 @@
     <nexus-staging-maven-plugin.version>1.7.0</nexus-staging-maven-plugin.version>
     <maven-deploy-plugin.version>3.0.0</maven-deploy-plugin.version>
     <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
-    <git-commit-id-maven-plugin.version>10.1.0</git-commit-id-maven-plugin.version>
-    <jib-maven-plugin.version>3.5.4</jib-maven-plugin.version>
+    <git-commit-id-maven-plugin.version>10.0.2</git-commit-id-maven-plugin.version>
+    <jib-maven-plugin.version>3.5.3</jib-maven-plugin.version>
     <spotless.version>3.8.0</spotless.version>
     <spotbugs-maven-plugin.version>4.10.5.0</spotbugs-maven-plugin.version>
   </properties>

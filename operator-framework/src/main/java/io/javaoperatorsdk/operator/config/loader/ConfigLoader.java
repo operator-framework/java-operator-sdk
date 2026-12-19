@@ -34,7 +34,7 @@ import io.javaoperatorsdk.operator.api.config.informer.InformerConfiguration;
 import io.javaoperatorsdk.operator.config.loader.provider.AggregatePriorityListConfigProvider;
 import io.javaoperatorsdk.operator.config.loader.provider.EnvVarConfigProvider;
 import io.javaoperatorsdk.operator.config.loader.provider.PropertiesConfigProvider;
-import io.javaoperatorsdk.operator.processing.event.rate.LinearRateLimiter;
+import io.javaoperatorsdk.operator.processing.event.rate.SlidingWindowRateLimiter;
 import io.javaoperatorsdk.operator.processing.retry.GenericRetry;
 
 public class ConfigLoader {
@@ -308,7 +308,7 @@ public class ConfigLoader {
   }
 
   /**
-   * Returns a {@link Consumer} that builds a {@link LinearRateLimiter} only if {@code
+   * Returns a {@link Consumer} that builds a {@link SlidingWindowRateLimiter} only if {@code
    * rate-limiter.limit-for-period} is present and positive (a non-positive value would deactivate
    * the limiter and is therefore treated as absent). {@code rate-limiter.refresh-period} is applied
    * when also present; otherwise the default refresh period is used. Returns {@code null} when no
@@ -327,8 +327,9 @@ public class ConfigLoader {
 
     return overrider -> {
       var rateLimiter =
-          new LinearRateLimiter(
-              refreshPeriod.orElse(LinearRateLimiter.DEFAULT_REFRESH_PERIOD), limitForPeriod.get());
+          new SlidingWindowRateLimiter(
+              refreshPeriod.orElse(SlidingWindowRateLimiter.DEFAULT_REFRESH_PERIOD),
+              limitForPeriod.get());
       overrider.withRateLimiter(rateLimiter);
     };
   }
