@@ -126,4 +126,37 @@ class GroupVersionKindTest {
     assertThat(gvk.toGVKString()).isEqualTo("v1/ConfigMap");
     assertThat(gvk).isEqualTo(GroupVersionKind.fromString(gvk.toGVKString()));
   }
+
+  @Test
+  void blankGroupIsNormalizedToNull() {
+    // Fabric8 reports an empty group for core resources, so gvkFor(ConfigMap.class) used to
+    // produce "/v1/ConfigMap" from toGVKString() while comparing equal to the parsed form
+    var gvk = new GroupVersionKind("", "v1", "ConfigMap");
+    assertThat(gvk.getGroup()).isNull();
+    assertThat(gvk.apiVersion()).isEqualTo("v1");
+    assertThat(gvk.toGVKString()).isEqualTo("v1/ConfigMap");
+    assertThat(gvk).isEqualTo(GroupVersionKind.fromString("v1/ConfigMap"));
+    assertThat(gvk.hashCode()).isEqualTo(GroupVersionKind.fromString("v1/ConfigMap").hashCode());
+
+    gvk = GroupVersionKind.gvkFor(ConfigMap.class);
+    assertThat(gvk.getGroup()).isNull();
+    assertThat(gvk.toGVKString()).isEqualTo("v1/ConfigMap");
+    assertThat(gvk).isEqualTo(GroupVersionKind.fromString(gvk.toGVKString()));
+
+    gvk = new GroupVersionKind("/v1", "ConfigMap");
+    assertThat(gvk.getGroup()).isNull();
+    assertThat(gvk.apiVersion()).isEqualTo("v1");
+    assertThat(gvk.toGVKString()).isEqualTo("v1/ConfigMap");
+  }
+
+  @Test
+  void apiVersionWithTooManySegmentsIsRejected() {
+    assertThrows(
+        IllegalArgumentException.class, () -> new GroupVersionKind("apps/v1/extra", "Deployment"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new GroupVersionKind("apps/v1/", "Deployment"));
+    assertThrows(
+        IllegalArgumentException.class, () -> new GroupVersionKind("apps/v1//", "Deployment"));
+    assertThrows(IllegalArgumentException.class, () -> new GroupVersionKind("apps/", "Deployment"));
+  }
 }
