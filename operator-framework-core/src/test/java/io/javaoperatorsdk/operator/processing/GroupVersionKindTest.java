@@ -136,8 +136,7 @@ class GroupVersionKindTest {
     assertThat(gvk.apiVersion()).isEqualTo("v1");
     assertThat(gvk.toGVKString()).isEqualTo("v1/ConfigMap");
     assertThat(gvk).isEqualTo(GroupVersionKind.fromString("v1/ConfigMap"));
-    assertThat(gvk.hashCode())
-        .isEqualTo(GroupVersionKind.fromString("v1/ConfigMap").hashCode());
+    assertThat(gvk.hashCode()).isEqualTo(GroupVersionKind.fromString("v1/ConfigMap").hashCode());
 
     gvk = GroupVersionKind.gvkFor(ConfigMap.class);
     assertThat(gvk.getGroup()).isNull();
