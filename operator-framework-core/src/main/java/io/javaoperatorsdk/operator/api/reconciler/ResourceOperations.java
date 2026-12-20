@@ -37,8 +37,6 @@ import io.javaoperatorsdk.operator.processing.event.source.informer.ManagedInfor
 import io.javaoperatorsdk.operator.processing.matcher.UpdateType;
 
 import static io.javaoperatorsdk.operator.api.reconciler.Experimental.API_MIGHT_CHANGE;
-import static io.javaoperatorsdk.operator.processing.KubernetesResourceUtils.getUID;
-import static io.javaoperatorsdk.operator.processing.KubernetesResourceUtils.getVersion;
 
 /**
  * Provides various, useful operations to manipulate resources (server-side apply, patch, etc.) in
@@ -1206,9 +1204,7 @@ public class ResourceOperations<P extends HasMetadata> {
       Predicate<P> preCondition, UnaryOperator<P> write, IntPredicate retriedCode) {
     var resource = context.getPrimaryResource();
     var client = context.getClient();
-    if (log.isDebugEnabled()) {
-      log.debug("Conflict retrying update for: {}", ResourceID.fromResource(resource));
-    }
+    log.debug("Conflict retrying update");
     int retryIndex = 0;
     while (true) {
       try {
@@ -1229,11 +1225,7 @@ public class ResourceOperations<P extends HasMetadata> {
                   + ") retry attempts to patch resource: "
                   + ResourceID.fromResource(resource));
         }
-        log.debug(
-            "Retrying patch for resource name: {}, namespace: {}; HTTP code: {}",
-            resource.getMetadata().getName(),
-            resource.getMetadata().getNamespace(),
-            e.getCode());
+        log.debug("Retrying patch for resource; HTTP code: {}", e.getCode());
         var operation = client.resources(resource.getClass());
         if (resource.getMetadata().getNamespace() != null) {
           resource =
@@ -1283,13 +1275,7 @@ public class ResourceOperations<P extends HasMetadata> {
    *     does not need to be added, or {@code null} if the resource no longer exists
    */
   public P addFinalizerWithSSA(String finalizerName) {
-    if (log.isDebugEnabled()) {
-      var originalResource = context.getPrimaryResource();
-      log.debug(
-          "Adding finalizer (using SSA) for resource: {} version: {}",
-          getUID(originalResource),
-          getVersion(originalResource));
-    }
+    log.debug("Adding finalizer (using SSA)");
     return conflictRetrying(
         r -> {
           if (r == null) {
