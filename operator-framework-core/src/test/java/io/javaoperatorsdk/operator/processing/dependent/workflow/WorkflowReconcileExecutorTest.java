@@ -286,6 +286,31 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  void readyPostconditionOfRetainedIsNotEvaluated() {
+    var readyEvaluated = new AtomicBoolean(false);
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
+            .withReadyPostcondition(
+                (dependentResource, primary, context) -> {
+                  readyEvaluated.set(true);
+                  return true;
+                })
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertFalse(readyEvaluated.get());
+    assertThat(executionHistory).notReconciled(drDeleter);
+    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+    Assertions.assertThat(res.getNotReadyDependents()).containsExactly(drDeleter);
+    Assertions.assertThat(
+            res.getDependentConditionResult(drDeleter, Condition.Type.READY, Object.class))
+        .isEmpty();
+  }
+
+  @Test
   void dependentsOfRetainedAreNeitherReconciledNorDeleted() {
     var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
     var drDeleter3 = new TestDeleterDependent("DR_DELETER_3");

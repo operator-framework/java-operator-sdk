@@ -168,7 +168,7 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
               "Retaining, reconcile precondition not met for: {} primaryID: {}",
               dependentResourceNode,
               primaryID);
-          createOrGetResultFor(dependentResourceNode).markAsRetained().markAsVisited();
+          markAsRetained(dependentResourceNode);
         } else {
           conditionNotMetNodes.add(dependentResourceNode);
         }
@@ -274,11 +274,15 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
             .allMatch(d -> alreadyVisited(d) && isReady(d) && !isRetained(d));
   }
 
+  private synchronized void markAsRetained(DependentResourceNode<?, P> dependentResourceNode) {
+    createOrGetResultFor(dependentResourceNode).markAsRetained().markAsVisited();
+  }
+
   private boolean isRetained(DependentResourceNode<?, P> dependentResourceNode) {
     return getResultFlagFor(dependentResourceNode, BaseWorkflowResult.DetailBuilder::isRetained);
   }
 
-  private NotMetPolicy reconcilePreconditionNotMetPolicy(
+  private synchronized NotMetPolicy reconcilePreconditionNotMetPolicy(
       DependentResourceNode<?, P> dependentResourceNode) {
     return getResultFor(dependentResourceNode)
         .flatMap(r -> r.getConditionResult(Condition.Type.RECONCILE))
