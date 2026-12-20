@@ -623,6 +623,59 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  @Timeout(10)
+  void afterNotReconciledWhileUpstreamDeletePostconditionNotMet() {
+    var upstreamDeleteFinished = new CountDownLatch(2);
+    var signalingExecutor =
+        new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+          @Override
+          protected void afterExecute(Runnable r, Throwable t) {
+            upstreamDeleteFinished.countDown();
+          }
+        };
+    when(mockContext.getWorkflowExecutorService()).thenReturn(signalingExecutor);
+    var slowDependent =
+        new TestDependent("SLOW") {
+          @Override
+          public ReconcileResult<ConfigMap> reconcile(
+              TestCustomResource primary, Context<TestCustomResource> context) {
+            try {
+              if (!upstreamDeleteFinished.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the upstream delete never finished");
+              }
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              throw new IllegalStateException(e);
+            }
+            return super.reconcile(primary, context);
+          }
+        };
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(slowDependent)
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .withDeletePostcondition(notMetCondition)
+            .addDependentResourceAndConfigure(dr2)
+            .after(drDeleter, slowDependent)
+            .build();
+
+    try {
+      var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+      assertThat(executionHistory)
+          .deleted(drDeleter)
+          .reconciled(slowDependent)
+          .reconciledInOrder(drDeleter, slowDependent)
+          .notReconciled(dr2);
+      Assertions.assertThat(res.getErroredDependents()).isEmpty();
+      Assertions.assertThat(res.getReconciledDependents()).containsExactly(slowDependent);
+    } finally {
+      signalingExecutor.shutdownNow();
+    }
+  }
+
+  @Test
   void afterDependentNotDeletedByCascade() {
     var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
     var workflow =
