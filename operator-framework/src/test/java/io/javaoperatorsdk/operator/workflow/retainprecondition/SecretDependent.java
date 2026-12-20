@@ -15,6 +15,8 @@
  */
 package io.javaoperatorsdk.operator.workflow.retainprecondition;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Map;
 
 import io.fabric8.kubernetes.api.model.Secret;
@@ -35,7 +37,11 @@ public class SecretDependent
         .withName(primary.getMetadata().getName())
         .withNamespace(primary.getMetadata().getNamespace())
         .endMetadata()
-        .withStringData(Map.of(DATA_KEY, primary.getSpec().getValue()))
+        .withData(
+            Map.of(
+                DATA_KEY,
+                Base64.getEncoder()
+                    .encodeToString(primary.getSpec().getValue().getBytes(StandardCharsets.UTF_8))))
         .build();
   }
 }
