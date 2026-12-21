@@ -755,6 +755,56 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
 
   @Test
   @Timeout(10)
+  void deletesWholeSubtreeOfReconcilePreconditionNotMetAfterOverlappingCascadeFinished() {
+    // the first cascade, including the shared dependent, is deleted before the second one starts
+    var firstCascadeDeleted = new CountDownLatch(1);
+    var firstDeleter =
+        new TestDeleterDependent("FIRST_DELETER") {
+          @Override
+          public void delete(TestCustomResource primary, Context<TestCustomResource> context) {
+            super.delete(primary, context);
+            firstCascadeDeleted.countDown();
+          }
+        };
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var drDeleter3 = new TestDeleterDependent("DR_DELETER_3");
+    var sharedDeleter = new TestDeleterDependent("SHARED_DELETER");
+    Condition<?, TestCustomResource> blockedNotMetCondition =
+        (dependentResource, primary, context) -> {
+          try {
+            if (!firstCascadeDeleted.await(5, TimeUnit.SECONDS)) {
+              throw new IllegalStateException("the first cascade was never deleted");
+            }
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+          }
+          return false;
+        };
+
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(firstDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .withReconcilePrecondition(blockedNotMetCondition)
+            .addDependentResourceAndConfigure(drDeleter3)
+            .dependsOn(drDeleter2)
+            .addDependentResourceAndConfigure(sharedDeleter)
+            .dependsOn(drDeleter3, firstDeleter)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .reconciledInOrder(sharedDeleter, firstDeleter)
+        .reconciledInOrder(sharedDeleter, drDeleter3, drDeleter2)
+        .deleted(firstDeleter, drDeleter2, drDeleter3, sharedDeleter);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+  }
+
+  @Test
+  @Timeout(10)
   void completesIfSchedulingDeleteForUnmetPreconditionIsRejected() {
     // the delete is scheduled from a hook that already runs in the node executor's finally block
     ExecutorService rejectingSecondSubmit = mock();
