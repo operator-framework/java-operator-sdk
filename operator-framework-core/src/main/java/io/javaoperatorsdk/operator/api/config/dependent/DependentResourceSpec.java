@@ -73,7 +73,10 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
     this.dependsOn = dependsOn;
     this.readyCondition = readyCondition;
     this.reconcileCondition = reconcileCondition;
-    this.reconcileConditionNotMetPolicy = reconcileConditionNotMetPolicy;
+    this.reconcileConditionNotMetPolicy =
+        reconcileConditionNotMetPolicy == null
+            ? NotMetPolicy.DELETE
+            : reconcileConditionNotMetPolicy;
     this.deletePostCondition = deletePostCondition;
     this.activationCondition = activationCondition;
     this.useEventSourceWithName = useEventSourceWithName;

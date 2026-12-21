@@ -358,6 +358,37 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  void reconcilePreconditionWithoutPolicyResetsPolicyToDelete() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
+            .withReconcilePrecondition(notMetCondition)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).deleted(drDeleter);
+    Assertions.assertThat(res.getRetainedDependents()).isEmpty();
+  }
+
+  @Test
+  void retainPolicyWithoutReconcilePreconditionReconcilesNormally() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(null, NotMetPolicy.RETAIN)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).reconciled(drDeleter);
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(drDeleter);
+    Assertions.assertThat(res.getRetainedDependents()).isEmpty();
+    Assertions.assertThat(res.getNotReadyDependents()).isEmpty();
+  }
+
+  @Test
   @Timeout(10)
   void dependentOnRetainedAndOnReconciledIsNotReconciled() {
     var retainedFinished = new CountDownLatch(1);

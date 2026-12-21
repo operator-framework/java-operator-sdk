@@ -96,6 +96,11 @@ new WorkflowBuilder<MyCustomResource>()
     .build();
 ```
 
+`withReconcilePrecondition(condition)`, without a policy, uses the default `DELETE` policy, also
+when a policy was set by a previous call for the same DR. The policy only applies to a reconcile
+precondition: setting `RETAIN` without one has no effect, and a warning is logged when the workflow
+is created.
+
 When a precondition with `RETAIN` is not met, the secondary resource is neither reconciled nor
 deleted, and the DRs depending on it are not reconciled and not deleted because of it either.
 Retained DRs are listed by `WorkflowReconcileResult.getRetainedDependents()`. Since their ready

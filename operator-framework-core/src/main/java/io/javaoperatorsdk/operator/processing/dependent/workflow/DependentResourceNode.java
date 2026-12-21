@@ -36,9 +36,15 @@ public class DependentResourceNode<R, P extends HasMetadata> {
   private final DependentResource<R, P> dependentResource;
 
   DependentResourceNode(DependentResource<R, P> dependentResource) {
-    this(null, null, null, null, dependentResource);
+    this(null, NotMetPolicy.DELETE, null, null, null, dependentResource);
   }
 
+  /**
+   * @deprecated use {@link #DependentResourceNode(Condition, NotMetPolicy, Condition, Condition,
+   *     Condition, DependentResource)} instead, this constructor always uses {@link
+   *     NotMetPolicy#DELETE} as the reconcile precondition not met policy
+   */
+  @Deprecated
   public DependentResourceNode(
       Condition<R, P> reconcilePrecondition,
       Condition<R, P> deletePostcondition,

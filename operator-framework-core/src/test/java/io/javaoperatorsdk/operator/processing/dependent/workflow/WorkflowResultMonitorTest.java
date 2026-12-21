@@ -140,7 +140,8 @@ class WorkflowResultMonitorTest extends AbstractWorkflowExecutorTest {
 
   @Test
   void cachedConditionResultIsReadUnderMonitor() {
-    var node = new DependentResourceNode<>(null, null, metCondition, null, dr1);
+    var node =
+        new DependentResourceNode<>(null, NotMetPolicy.DELETE, null, metCondition, null, dr1);
     var executor = reconcileExecutor(new DefaultWorkflow<>(Set.of(node)));
 
     assertThat(executor.isConditionMet(node.getReadyPostcondition(), node)).isTrue();

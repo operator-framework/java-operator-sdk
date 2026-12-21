@@ -15,12 +15,16 @@
  */
 package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
@@ -39,6 +43,8 @@ import static io.javaoperatorsdk.operator.api.reconciler.dependent.managed.Defau
  */
 @SuppressWarnings("rawtypes")
 class DefaultWorkflow<P extends HasMetadata> implements Workflow<P> {
+
+  private static final Logger log = LoggerFactory.getLogger(DefaultWorkflow.class);
 
   private final Map<String, DependentResourceNode> dependentResourceNodes;
   private final Set<DependentResourceNode> topLevelResources;
@@ -66,6 +72,7 @@ class DefaultWorkflow<P extends HasMetadata> implements Workflow<P> {
       this.topLevelResources = new HashSet<>(dependentResourceNodes.size());
       this.bottomLevelResource = new HashSet<>(dependentResourceNodes);
       this.dependentResourceNodes = toMap(dependentResourceNodes);
+      warnIfNotMetPolicyIgnored(dependentResourceNodes);
     }
   }
 
@@ -80,6 +87,22 @@ class DefaultWorkflow<P extends HasMetadata> implements Workflow<P> {
     this.topLevelResources = topLevelResources;
     this.bottomLevelResource = bottomLevelResource;
     this.dependentResourceNodes = dependentResourceNodes;
+    if (dependentResourceNodes != null) {
+      warnIfNotMetPolicyIgnored(dependentResourceNodes.values());
+    }
+  }
+
+  private static void warnIfNotMetPolicyIgnored(Collection<DependentResourceNode> nodes) {
+    for (var node : nodes) {
+      if (node.getReconcilePreconditionNotMetPolicy() != NotMetPolicy.DELETE
+          && node.getReconcilePrecondition().isEmpty()) {
+        log.warn(
+            "Reconcile precondition not met policy {} is ignored for dependent resource '{}'"
+                + " because it has no reconcile precondition",
+            node.getReconcilePreconditionNotMetPolicy(),
+            node.getDependentResource().name());
+      }
+    }
   }
 
   @SuppressWarnings("unchecked")
