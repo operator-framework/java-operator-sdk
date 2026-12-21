@@ -104,9 +104,13 @@ postcondition is not evaluated, they are also reported as not ready: they are pa
 retained.
 
 Note that this only applies to the DR's own precondition: if a DR it depends on is deleted because
-its own precondition is not met, the retained DR is deleted as well, as usual. Similarly, a DR
-depending on both a retained DR and a DR whose precondition is not met with the default `DELETE`
-policy is deleted.
+its own precondition is not met, or its activation condition is not met, the retained DR is deleted
+as well, as usual. Similarly, a DR depending on both a retained DR and a DR that is deleted this way
+(a precondition not met with the default `DELETE` policy, or an activation condition not met) is
+deleted.
+
+The policy only applies to reconciliation: on [cleanup](#cleanup), retained DRs are deleted like
+any other DR.
 
 A `DetailedCondition` can also decide at runtime what should happen, overriding the configured
 policy:
@@ -128,6 +132,8 @@ public class IngressCondition
   }
 }
 ```
+
+See also the related [integration test](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework/src/test/java/io/javaoperatorsdk/operator/workflow/retainprecondition/RetainPreconditionReconciler.java).
 
 ## Defining Workflows
 
@@ -286,8 +292,12 @@ demonstrated using examples:
    then these condition must become `true` before the DR is reconciled.
 4. A DR is considered *ready* if it got successfully reconciled and any ready post-condition it
    might define is `true`.
-5. If a DR's reconcile pre-condition is not met, this DR is deleted. All the DRs that depend
-   on the dependent resource are also recursively deleted. This implies that
+5. If a DR's reconcile pre-condition is not met, this DR is deleted, and all the DRs that depend
+   on the dependent resource are also recursively deleted. This does not apply if the
+   pre-condition uses the `RETAIN` policy, in which case neither the DR nor its dependents are
+   deleted (see
+   [Retaining resources when the reconcile precondition is not met](#retaining-resources-when-the-reconcile-precondition-is-not-met)).
+   This implies that
    DRs are deleted in reverse order compared the one in which they are reconciled. The reason
    for this behavior is (Will make a more detailed blog post about the design decision, much deeper
    than the reference documentation)

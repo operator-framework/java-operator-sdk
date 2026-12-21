@@ -50,7 +50,8 @@ public @interface Dependent {
   /**
    * The condition (if it exists) that needs to become true before the associated {@link
    * DependentResource} is reconciled. Note that if this condition is set and the condition doesn't
-   * hold true, the associated secondary will be deleted.
+   * hold true, the associated secondary will be deleted, unless {@link
+   * #reconcilePreconditionNotMetPolicy()} is set to {@link NotMetPolicy#RETAIN}.
    *
    * @return a {@link Condition} implementation, defaulting to the interface itself if no value is
    *     set

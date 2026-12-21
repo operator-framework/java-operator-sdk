@@ -123,7 +123,7 @@ However, in some corner cases (for example, if it's expensive to compute the des
 
 A common mistake is to use `ReconcilePrecondition` with its default policy. If the condition doesn't hold, it will delete the resources. This is by design (although the name might be misleading), but not what we want in this case.
 
-One approach is to use a reconcile precondition with the `RETAIN` policy, in which case the resource, and the dependents depending on it, are left as they are when the condition doesn't hold. See [Retaining resources when the reconcile precondition is not met](../documentation/dependent-resource-and-workflows/workflows.md#retaining-resources-when-the-reconcile-precondition-is-not-met).
+One approach is to use a reconcile precondition with the `RETAIN` policy, in which case the resource, and the dependents depending on it, are left as they are when the condition doesn't hold. Note that a retained resource is reported as not ready, so `allDependentResourcesReady()` returns `false` while the condition doesn't hold. See [Retaining resources when the reconcile precondition is not met](../documentation/dependent-resource-and-workflows/workflows.md#retaining-resources-when-the-reconcile-precondition-is-not-met).
 
 Another approach is to override the matcher in the dependent resource:
 
