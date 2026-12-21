@@ -32,9 +32,6 @@ import io.javaoperatorsdk.operator.OperatorException;
 import io.javaoperatorsdk.operator.ReconcilerUtilsInternal;
 import io.javaoperatorsdk.operator.processing.event.ResourceID;
 
-import static io.javaoperatorsdk.operator.processing.KubernetesResourceUtils.getUID;
-import static io.javaoperatorsdk.operator.processing.KubernetesResourceUtils.getVersion;
-
 /**
  * Utility methods to patch the primary resource state and store it to the related cache, to make
  * sure that the latest version of the resource is present for the next reconciliation. The main use
@@ -176,14 +173,11 @@ public class PrimaryUpdateAndCacheUtils {
       long cachePollTimeoutMillis,
       long cachePollPeriodMillis) {
 
-    if (log.isDebugEnabled()) {
-      log.debug("Update and cache: {}", ResourceID.fromResource(resourceToUpdate));
-    }
-    P modified = null;
+    log.debug("Update and cache");
     int retryIndex = 0;
     while (true) {
       try {
-        modified = modificationFunction.apply(resourceToUpdate);
+        var modified = modificationFunction.apply(resourceToUpdate);
         modified
             .getMetadata()
             .setResourceVersion(resourceToUpdate.getMetadata().getResourceVersion());
@@ -195,7 +189,7 @@ public class PrimaryUpdateAndCacheUtils {
                 ResourceID.fromResource(resourceToUpdate), updated, resourceToUpdate);
         return updated;
       } catch (KubernetesClientException e) {
-        log.trace("Exception during patch for resource: {}", resourceToUpdate);
+        log.trace("Exception during patch for resource");
         retryIndex++;
         // only retry on conflict (409) and unprocessable content (422) which
         // can happen if JSON Patch is not a valid request since there was
@@ -207,7 +201,6 @@ public class PrimaryUpdateAndCacheUtils {
           throw e;
         }
         if (retryIndex > maxRetry) {
-          log.warn("Retry exhausted, last desired resource: {}", modified);
           throw new OperatorException(
               "Exceeded maximum ("
                   + maxRetry
@@ -215,11 +208,7 @@ public class PrimaryUpdateAndCacheUtils {
                   + ResourceID.fromResource(resourceToUpdate),
               e);
         }
-        log.debug(
-            "Retrying patch for resource name: {}, namespace: {}; HTTP code: {}",
-            resourceToUpdate.getMetadata().getName(),
-            resourceToUpdate.getMetadata().getNamespace(),
-            e.getCode());
+        log.debug("Retrying patch for resource; HTTP code: {}", e.getCode());
         resourceToUpdate =
             pollLocalCache(
                 context, resourceToUpdate, cachePollTimeoutMillis, cachePollPeriodMillis);
@@ -233,7 +222,7 @@ public class PrimaryUpdateAndCacheUtils {
       var resourceId = ResourceID.fromResource(staleResource);
       final var deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
       while (System.nanoTime() - deadlineNanos < 0) {
-        log.debug("Polling cache for resource: {}", resourceId);
+        log.debug("Polling cache for resource");
         var cachedResource = context.getPrimaryCache().get(resourceId).orElseThrow();
         if (!cachedResource
             .getMetadata()
@@ -351,9 +340,7 @@ public class PrimaryUpdateAndCacheUtils {
       P resource,
       UnaryOperator<P> resourceChangesOperator,
       Predicate<P> preCondition) {
-    if (log.isDebugEnabled()) {
-      log.debug("Conflict retrying update for: {}", ResourceID.fromResource(resource));
-    }
+    log.debug("Conflict retrying update");
     int retryIndex = 0;
     while (true) {
       try {
@@ -362,7 +349,7 @@ public class PrimaryUpdateAndCacheUtils {
         }
         return client.resource(resource).edit(resourceChangesOperator);
       } catch (KubernetesClientException e) {
-        log.trace("Exception during patch for resource: {}", resource);
+        log.trace("Exception during patch for resource");
         retryIndex++;
         // only retry on conflict (409) and unprocessable content (422) which
         // can happen if JSON Patch is not a valid request since there was
@@ -380,11 +367,7 @@ public class PrimaryUpdateAndCacheUtils {
                   + ") retry attempts to patch resource: "
                   + ResourceID.fromResource(resource));
         }
-        log.debug(
-            "Retrying patch for resource name: {}, namespace: {}; HTTP code: {}",
-            resource.getMetadata().getName(),
-            resource.getMetadata().getNamespace(),
-            e.getCode());
+        log.debug("Retrying patch for resource; HTTP code: {}", e.getCode());
         var operation = client.resources(resource.getClass());
         if (resource.getMetadata().getNamespace() != null) {
           resource =
@@ -426,12 +409,7 @@ public class PrimaryUpdateAndCacheUtils {
   @SuppressWarnings("unchecked")
   public static <P extends HasMetadata> P addFinalizerWithSSA(
       KubernetesClient client, P originalResource, String finalizerName, String fieldManager) {
-    if (log.isDebugEnabled()) {
-      log.debug(
-          "Adding finalizer (using SSA) for resource: {} version: {}",
-          getUID(originalResource),
-          getVersion(originalResource));
-    }
+    log.debug("Adding finalizer (using SSA)");
     try {
       P resource = (P) originalResource.getClass().getConstructor().newInstance();
       resource.initNameAndNamespaceFrom(originalResource);
