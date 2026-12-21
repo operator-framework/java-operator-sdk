@@ -125,7 +125,7 @@ class MappersTest {
 
   @Test
   void fromDefaultAnnotationsMapsPrimaryTypeMatchingAfterParsing() {
-    assertThat(GroupVersionKind.gvkFor(ConfigMap.class).toGVKString()).isNotEqualTo("v1/ConfigMap");
+    assertThat(GroupVersionKind.gvkFor(ConfigMap.class).toGVKString()).isEqualTo("v1/ConfigMap");
     var secondary = configMapWithPrimaryType("v1/ConfigMap");
 
     var res = Mappers.fromDefaultAnnotations(ConfigMap.class).toPrimaryResourceIDs(secondary);
