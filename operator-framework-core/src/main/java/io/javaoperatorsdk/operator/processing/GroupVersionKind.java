@@ -32,15 +32,20 @@ public class GroupVersionKind {
 
   public GroupVersionKind(String apiVersion, String kind) {
     this.kind = kind;
-    String[] groupAndVersion = apiVersion.split(SEPARATOR);
+    String[] groupAndVersion = apiVersion.split(SEPARATOR, -1);
     if (groupAndVersion.length == 1) {
       this.group = null;
       this.version = groupAndVersion[0];
-    } else {
-      this.group = groupAndVersion[0];
+    } else if (groupAndVersion.length == 2 && !groupAndVersion[1].isBlank()) {
+      // core resources have an empty group (e.g. "/v1" or Fabric8's @Group("")); normalize it
+      // to null so it matches the representation produced by fromString("v1/ConfigMap")
+      this.group = groupAndVersion[0].isBlank() ? null : groupAndVersion[0];
       this.version = groupAndVersion[1];
+    } else {
+      throw new IllegalArgumentException(
+          "Cannot parse apiVersion: " + apiVersion + ". Needs to be in form [group]/[version]");
     }
-    this.apiVersion = apiVersion;
+    this.apiVersion = this.group == null ? this.version : this.group + SEPARATOR + this.version;
   }
 
   public static GroupVersionKind gvkFor(Class<? extends HasMetadata> resourceClass) {
@@ -53,10 +58,13 @@ public class GroupVersionKind {
   }
 
   public GroupVersionKind(String group, String version, String kind) {
-    this.group = group;
+    // normalize a blank group (as returned by Fabric8 for core resources) to null, otherwise
+    // toGVKString() would produce a leading separator ("/v1/ConfigMap") for an instance that
+    // compares equal to fromString("v1/ConfigMap")
+    this.group = (group == null || group.isBlank()) ? null : group;
     this.version = version;
     this.kind = kind;
-    this.apiVersion = (group == null || group.isBlank()) ? version : group + SEPARATOR + version;
+    this.apiVersion = this.group == null ? version : this.group + SEPARATOR + version;
   }
 
   /**
