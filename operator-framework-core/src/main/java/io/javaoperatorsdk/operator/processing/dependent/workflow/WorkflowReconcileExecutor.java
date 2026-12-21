@@ -244,21 +244,18 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
 
   private void handleReconcileOrActivationConditionNotMet(
       DependentResourceNode<?, P> dependentResourceNode) {
-    Set<DependentResourceNode> bottomNodes = new HashSet<>();
-    markDependentsForDelete(dependentResourceNode, bottomNodes);
-    bottomNodes.forEach(this::handleDelete);
-    handleDelete(dependentResourceNode);
+    Set<DependentResourceNode> markedNodes = new HashSet<>();
+    markDependentsForDelete(dependentResourceNode, markedNodes);
+    markedNodes.forEach(this::handleDelete);
   }
 
   private void markDependentsForDelete(
-      DependentResourceNode<?, P> dependentResourceNode, Set<DependentResourceNode> bottomNodes) {
-    var dependents = dependentResourceNode.getParents();
-    createOrGetResultFor(dependentResourceNode).markForDelete();
-    if (dependents.isEmpty()) {
-      bottomNodes.add(dependentResourceNode);
-    } else {
-      dependents.forEach(d -> markDependentsForDelete(d, bottomNodes));
+      DependentResourceNode<?, P> dependentResourceNode, Set<DependentResourceNode> markedNodes) {
+    if (!markedNodes.add(dependentResourceNode)) {
+      return;
     }
+    createOrGetResultFor(dependentResourceNode).markForDelete();
+    dependentResourceNode.getParents().forEach(d -> markDependentsForDelete(d, markedNodes));
   }
 
   private boolean allParentsReconciledAndReady(DependentResourceNode<?, ?> dependentResourceNode) {
