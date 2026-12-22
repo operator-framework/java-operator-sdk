@@ -202,6 +202,38 @@ class ManagedWorkflowSupportTest {
   }
 
   @Test
+  void createsWorkflowWithAfter() {
+    var workflow =
+        managedWorkflowSupport.createAsDefault(
+            List.of(createDRS(NAME_1), createDRSWithAfter(NAME_2, Set.of(), Set.of(NAME_1))));
+
+    assertThat(workflow.getTopLevelResources()).containsExactly(NAME_1);
+    assertThat(workflow.getBottomLevelResources()).containsExactly(NAME_2);
+  }
+
+  @Test
+  void failsOnUnknownAfterDependent() {
+    var specs = List.of(createDRS(NAME_1), createDRSWithAfter(NAME_2, Set.of(), Set.of("missing")));
+
+    var e =
+        Assertions.assertThrows(
+            OperatorException.class, () -> managedWorkflowSupport.orderAndDetectCycles(specs));
+
+    assertThat(e.getMessage()).contains(NAME_2, "missing");
+  }
+
+  @Test
+  void failsOnUnknownDependsOnDependent() {
+    var specs = List.of(createDRS(NAME_1), createDRS(NAME_2, "missing"));
+
+    var e =
+        Assertions.assertThrows(
+            OperatorException.class, () -> managedWorkflowSupport.orderAndDetectCycles(specs));
+
+    assertThat(e.getMessage()).contains(NAME_2, "missing");
+  }
+
+  @Test
   void createsWorkflow() {
     var specs =
         List.of(

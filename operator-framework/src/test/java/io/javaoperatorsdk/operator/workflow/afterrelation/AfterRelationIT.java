@@ -24,6 +24,7 @@ import io.fabric8.kubernetes.api.model.Secret;
 import io.javaoperatorsdk.annotation.Sample;
 import io.javaoperatorsdk.operator.junit.LocallyRunOperatorExtension;
 
+import static io.javaoperatorsdk.operator.workflow.afterrelation.ConfigMapDependent.RECONCILED_BEFORE_TLS_SECRET;
 import static io.javaoperatorsdk.operator.workflow.afterrelation.ConfigMapDependent.TLS_KEY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -47,6 +48,7 @@ class AfterRelationIT {
 
   @Test
   void reconciledAfterOptionalDependent() {
+    RECONCILED_BEFORE_TLS_SECRET.set(false);
     var resource = extension.create(testResource());
     assertState(false);
 
@@ -57,6 +59,8 @@ class AfterRelationIT {
     resource.getSpec().setTlsEnabled(false);
     extension.replace(resource);
     assertState(false);
+
+    assertThat(RECONCILED_BEFORE_TLS_SECRET).isFalse();
   }
 
   private void assertState(boolean tlsEnabled) {

@@ -16,9 +16,11 @@
 package io.javaoperatorsdk.operator.workflow.afterrelation;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.fabric8.kubernetes.api.model.ConfigMap;
 import io.fabric8.kubernetes.api.model.ConfigMapBuilder;
+import io.fabric8.kubernetes.api.model.Secret;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.CRUDKubernetesDependentResource;
 
@@ -26,10 +28,14 @@ public class ConfigMapDependent
     extends CRUDKubernetesDependentResource<ConfigMap, AfterRelationCustomResource> {
 
   public static final String TLS_KEY = "tls";
+  public static final AtomicBoolean RECONCILED_BEFORE_TLS_SECRET = new AtomicBoolean();
 
   @Override
   protected ConfigMap desired(
       AfterRelationCustomResource primary, Context<AfterRelationCustomResource> context) {
+    if (primary.getSpec().isTlsEnabled() && context.getSecondaryResource(Secret.class).isEmpty()) {
+      RECONCILED_BEFORE_TLS_SECRET.set(true);
+    }
     return new ConfigMapBuilder()
         .withNewMetadata()
         .withName(primary.getMetadata().getName())
