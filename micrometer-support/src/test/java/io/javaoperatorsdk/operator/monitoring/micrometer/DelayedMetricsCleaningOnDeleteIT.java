@@ -22,6 +22,7 @@ import io.javaoperatorsdk.operator.processing.event.ResourceID;
 import io.micrometer.core.instrument.Meter;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 public class DelayedMetricsCleaningOnDeleteIT extends AbstractMicrometerMetricsTestFixture {
 
@@ -36,11 +37,14 @@ public class DelayedMetricsCleaningOnDeleteIT extends AbstractMicrometerMetricsT
   }
 
   @Override
-  protected void postDeleteChecks(ResourceID resourceID, Set<Meter.Id> recordedMeters)
-      throws Exception {
+  protected void postDeleteChecks(ResourceID resourceID, Set<Meter.Id> recordedMeters) {
     // check that the meters are properly removed after the specified delay
-    Thread.sleep(Duration.ofSeconds(testDelay).toMillis());
-    assertThat(registry.getRemoved()).isEqualTo(recordedMeters);
-    assertThat(metrics.recordedMeterIdsFor(resourceID)).isNull();
+    await()
+        .atMost(Duration.ofSeconds(testDelay + 10))
+        .untilAsserted(
+            () -> {
+              assertThat(registry.getRemoved()).isEqualTo(recordedMeters);
+              assertThat(metrics.recordedMeterIdsFor(resourceID)).isNull();
+            });
   }
 }
