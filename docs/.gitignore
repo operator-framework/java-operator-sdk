@@ -3,3 +3,5 @@ resources/
 node_modules/
 package-lock.json
 .hugo_build.lock
+# local performance results shown by serve.sh --results
+/static/history.local.json
