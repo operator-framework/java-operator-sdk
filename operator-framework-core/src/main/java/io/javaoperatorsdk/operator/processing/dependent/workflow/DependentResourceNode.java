@@ -92,8 +92,9 @@ public class DependentResourceNode<R, P extends HasMetadata> {
   }
 
   /**
-   * The nodes that need to be processed, i.e. reconciled, retained or deleted, before this one is
-   * considered for reconciliation, without requiring them to be reconciled or ready.
+   * The nodes that need to be processed, i.e. reconciled, retained, deleted with their delete
+   * postcondition met, or not activated, before this one is considered for reconciliation, without
+   * requiring them to be reconciled or ready.
    *
    * @return the nodes this one is reconciled after
    */
