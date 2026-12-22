@@ -289,7 +289,8 @@ demonstrated using examples:
 ### Rules
 
 1. A workflow is a Directed Acyclic Graph (DAG) build from the DRs and their associated
-   `depends-on` relations.
+   `depends-on` relations. Cycles are rejected with an exception when the workflow is built, for
+   both managed and standalone workflows.
 2. Root nodes, i.e. nodes in the graph that do not depend on other nodes are reconciled first,
    in a parallel manner.
 3. A DR is reconciled if it does not depend on any other DRs, or *ALL* the DRs it depends on are

@@ -15,6 +15,7 @@
  */
 package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -113,7 +114,6 @@ class DefaultWorkflow<P extends HasMetadata> implements Workflow<P> {
 
     final var map = new HashMap<String, DependentResourceNode>(nodes.size());
     for (DependentResourceNode node : nodes) {
-      // add cycle detection?
       if (node.getDependsOn().isEmpty()) {
         topLevelResources.add(node);
       } else {
@@ -128,7 +128,36 @@ class DefaultWorkflow<P extends HasMetadata> implements Workflow<P> {
           "No top-level dependent resources found. This might indicate a cyclic Set of"
               + " DependentResourceNode has been provided.");
     }
+    checkForCycles(nodes);
     return map;
+  }
+
+  @SuppressWarnings("unchecked")
+  private void checkForCycles(Set<DependentResourceNode> nodes) {
+    var remainingDependsOn = new HashMap<DependentResourceNode, Integer>(nodes.size());
+    nodes.forEach(node -> remainingDependsOn.put(node, node.getDependsOn().size()));
+    var toProcess = new ArrayDeque<DependentResourceNode>(topLevelResources);
+    var processed = new HashSet<DependentResourceNode>(nodes.size());
+    while (!toProcess.isEmpty()) {
+      var node = toProcess.poll();
+      processed.add(node);
+      for (var dependent : (List<DependentResourceNode>) node.getParents()) {
+        if (remainingDependsOn.merge(dependent, -1, Integer::sum) == 0) {
+          toProcess.add(dependent);
+        }
+      }
+    }
+    if (processed.size() != nodes.size()) {
+      var notProcessed =
+          nodes.stream()
+              .filter(node -> !processed.contains(node))
+              .map(node -> node.getDependentResource().name())
+              .sorted()
+              .toList();
+      throw new IllegalStateException(
+          "Cycle(s) between dependent resources. Dependent resources in or depending on a cycle: "
+              + notProcessed);
+    }
   }
 
   @Override
