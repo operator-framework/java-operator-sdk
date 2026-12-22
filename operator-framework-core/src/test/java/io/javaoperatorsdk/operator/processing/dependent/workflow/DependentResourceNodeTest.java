@@ -61,6 +61,7 @@ class DependentResourceNodeTest {
             EmptyTestDependentResource.class,
             "test",
             Set.of(),
+            Set.of(),
             null,
             null,
             NotMetPolicy.RETAIN,

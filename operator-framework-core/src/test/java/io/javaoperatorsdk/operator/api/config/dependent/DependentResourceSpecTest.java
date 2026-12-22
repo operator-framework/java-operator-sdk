@@ -51,6 +51,15 @@ class DependentResourceSpecTest {
   private static DependentResourceSpec<Deployment, TestCustomResource, Void> specWith(
       NotMetPolicy policy) {
     return new DependentResourceSpec<>(
-        EmptyTestDependentResource.class, "test", Set.of(), null, null, policy, null, null, null);
+        EmptyTestDependentResource.class,
+        "test",
+        Set.of(),
+        Set.of(),
+        null,
+        null,
+        policy,
+        null,
+        null,
+        null);
   }
 }

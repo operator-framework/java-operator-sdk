@@ -144,6 +144,65 @@ class WorkflowTest {
   }
 
   @Test
+  void afterDependentIsNeitherTopNorBottomLevelTarget() {
+    var dr1 = mockDependent("dr1");
+    var dr2 = mockDependent("dr2");
+
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(dr1)
+            .addDependentResourceAndConfigure(dr2)
+            .after(dr1)
+            .buildAsDefaultWorkflow();
+
+    assertThat(dependentResourcesOf(workflow.getTopLevelDependentResources())).containsExactly(dr1);
+    assertThat(dependentResourcesOf(workflow.getBottomLevelDependentResources()))
+        .containsExactly(dr2);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void resolvesAfterRelationInManagedWorkflow() {
+    var dr1 = mockDependent("dr1");
+    var dr2 = mockDependent("dr2");
+    var configurationService = mock(ConfigurationService.class);
+    when(configurationService.dependentResourceFactory())
+        .thenReturn(
+            new DependentResourceFactory() {
+              @Override
+              public DependentResource createFrom(
+                  DependentResourceSpec spec, ControllerConfiguration controllerConfiguration) {
+                return "dr1".equals(spec.getName()) ? dr1 : dr2;
+              }
+            });
+    var configuration = mock(ControllerConfiguration.class);
+    when(configuration.getConfigurationService()).thenReturn(configurationService);
+    when(configuration.getWorkflowSpec()).thenReturn(Optional.of(mock(WorkflowSpec.class)));
+    var managedWorkflow =
+        new ManagedWorkflowSupport()
+            .createAsDefault(
+                List.of(
+                    ManagedWorkflowTestUtils.createDRSWithAfter("dr2", Set.of(), Set.of("dr1")),
+                    ManagedWorkflowTestUtils.createDRS("dr1")));
+
+    var workflow =
+        (DefaultWorkflow<TestCustomResource>)
+            managedWorkflow.resolve(mock(KubernetesClient.class), configuration);
+
+    assertThat(dependentResourcesOf(workflow.getTopLevelDependentResources())).containsExactly(dr1);
+    assertThat(dependentResourcesOf(workflow.getBottomLevelDependentResources()))
+        .containsExactly(dr2);
+    var bottom = workflow.getBottomLevelDependentResources().iterator().next();
+    assertThat(dependentResourcesOf(Set.copyOf(bottom.getAfter()))).containsExactly(dr1);
+  }
+
+  private static Set<DependentResource> dependentResourcesOf(Set<DependentResourceNode> nodes) {
+    return nodes.stream()
+        .map(DependentResourceNode::getDependentResource)
+        .collect(Collectors.toSet());
+  }
+
+  @Test
   void isDeletableShouldWork() {
     var dr = mock(DependentResource.class);
     assertFalse(DefaultWorkflow.isDeletable(dr.getClass()));
@@ -195,6 +254,7 @@ class WorkflowTest {
         new DependentResourceSpec(
             DependentResource.class,
             "dr",
+            Set.of(),
             Set.of(),
             null,
             null,

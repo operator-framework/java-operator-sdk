@@ -499,6 +499,341 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  @Timeout(10)
+  void afterReconciledAfterUpstreamReconciled() {
+    var downstreamStarted = new CountDownLatch(1);
+    var overlapped = new AtomicBoolean();
+    var upstream = upstreamDetectingOverlap("UPSTREAM", downstreamStarted, overlapped);
+    var downstream = downstreamSignalingStart("DOWNSTREAM", downstreamStarted);
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(upstream)
+            .addDependentResourceAndConfigure(downstream)
+            .after(upstream)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertFalse(overlapped.get(), "downstream started while its upstream was still reconciling");
+    assertThat(executionHistory).reconciledInOrder(upstream, downstream);
+    Assertions.assertThat(res.getReconciledDependents())
+        .containsExactlyInAnyOrder(upstream, downstream);
+  }
+
+  @Test
+  void afterReconciledIfUpstreamPreconditionNotMet() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(dr1)
+            .after(drDeleter)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .deleted(drDeleter)
+        .reconciled(dr1)
+        .reconciledInOrder(drDeleter, dr1);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(dr1);
+  }
+
+  @Test
+  void afterReconciledIfUpstreamRetained() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition, NotMetPolicy.RETAIN)
+            .addDependentResourceAndConfigure(dr1)
+            .after(drDeleter)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).notReconciled(drDeleter).reconciled(dr1);
+    Assertions.assertThat(res.getRetainedDependents()).containsExactly(drDeleter);
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(dr1);
+  }
+
+  @Test
+  void afterReconciledIfUpstreamNotActivated() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(dr1)
+            .withActivationCondition(notMetCondition)
+            .addDependentResourceAndConfigure(dr2)
+            .after(dr1)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).notReconciled(dr1).reconciled(dr2);
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(dr2);
+  }
+
+  @Test
+  void afterDoesNotWaitForUpstreamReady() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(dr1)
+            .withReadyPostcondition(notMetCondition)
+            .addDependentResourceAndConfigure(dr2)
+            .after(dr1)
+            .addDependentResourceAndConfigure(drDeleter)
+            .dependsOn(dr1)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).reconciledInOrder(dr1, dr2).notReconciled(drDeleter);
+    Assertions.assertThat(res.getNotReadyDependents()).containsExactly(dr1);
+    Assertions.assertThat(res.getReconciledDependents()).containsExactlyInAnyOrder(dr1, dr2);
+  }
+
+  @Test
+  void afterNotReconciledIfUpstreamErrored() {
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(drError)
+            .addDependentResourceAndConfigure(dr1)
+            .after(drError)
+            .withThrowExceptionFurther(false)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory).reconciled(drError).notReconciled(dr1);
+    Assertions.assertThat(res.getErroredDependents()).containsOnlyKeys(drError);
+    Assertions.assertThat(res.getReconciledDependents()).isEmpty();
+  }
+
+  @Test
+  @Timeout(10)
+  void afterReconciledOnceAllUpstreamsProcessed() {
+    var downstreamStarted = new CountDownLatch(1);
+    var overlapped = new AtomicBoolean();
+    var slowUpstream = upstreamDetectingOverlap("SLOW_UPSTREAM", downstreamStarted, overlapped);
+    var downstream = downstreamSignalingStart("DOWNSTREAM", downstreamStarted);
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResource(slowUpstream)
+            .addDependentResourceAndConfigure(downstream)
+            .after(drDeleter, slowUpstream)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertFalse(overlapped.get(), "downstream started before all its upstreams were processed");
+    assertThat(executionHistory)
+        .deleted(drDeleter)
+        .reconciledInOrder(drDeleter, downstream)
+        .reconciledInOrder(slowUpstream, downstream);
+    Assertions.assertThat(res.getReconciledDependents())
+        .containsExactlyInAnyOrder(slowUpstream, downstream);
+  }
+
+  private TestDependent upstreamDetectingOverlap(
+      String name, CountDownLatch downstreamStarted, AtomicBoolean overlapped) {
+    return new TestDependent(name) {
+      @Override
+      public ReconcileResult<ConfigMap> reconcile(
+          TestCustomResource primary, Context<TestCustomResource> context) {
+        try {
+          overlapped.set(downstreamStarted.await(200, TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException(e);
+        }
+        return super.reconcile(primary, context);
+      }
+    };
+  }
+
+  private TestDependent downstreamSignalingStart(String name, CountDownLatch downstreamStarted) {
+    return new TestDependent(name) {
+      @Override
+      public ReconcileResult<ConfigMap> reconcile(
+          TestCustomResource primary, Context<TestCustomResource> context) {
+        downstreamStarted.countDown();
+        return super.reconcile(primary, context);
+      }
+    };
+  }
+
+  @Test
+  @Timeout(10)
+  void afterNotReconciledWhileUpstreamDeletePostconditionNotMet() {
+    var upstreamDeleteFinished = new CountDownLatch(2);
+    var signalingExecutor =
+        new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>()) {
+          @Override
+          protected void afterExecute(Runnable r, Throwable t) {
+            upstreamDeleteFinished.countDown();
+          }
+        };
+    when(mockContext.getWorkflowExecutorService()).thenReturn(signalingExecutor);
+    var slowDependent =
+        new TestDependent("SLOW") {
+          @Override
+          public ReconcileResult<ConfigMap> reconcile(
+              TestCustomResource primary, Context<TestCustomResource> context) {
+            try {
+              if (!upstreamDeleteFinished.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the upstream delete never finished");
+              }
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              throw new IllegalStateException(e);
+            }
+            return super.reconcile(primary, context);
+          }
+        };
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(slowDependent)
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .withDeletePostcondition(notMetCondition)
+            .addDependentResourceAndConfigure(dr2)
+            .after(drDeleter, slowDependent)
+            .build();
+
+    try {
+      var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+      assertThat(executionHistory)
+          .deleted(drDeleter)
+          .reconciled(slowDependent)
+          .reconciledInOrder(drDeleter, slowDependent)
+          .notReconciled(dr2);
+      Assertions.assertThat(res.getErroredDependents()).isEmpty();
+      Assertions.assertThat(res.getReconciledDependents()).containsExactly(slowDependent);
+    } finally {
+      signalingExecutor.shutdownNow();
+    }
+  }
+
+  @Test
+  void afterDependentNotDeletedByCascade() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .dependsOn(drDeleter)
+            .addDependentResourceAndConfigure(dr1)
+            .after(drDeleter2)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .deleted(drDeleter2, drDeleter)
+        .reconciled(dr1)
+        .reconciledInOrder(drDeleter2, drDeleter)
+        .reconciledInOrder(drDeleter2, dr1);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+    Assertions.assertThat(res.getReconciledDependents()).containsExactly(dr1);
+  }
+
+  @Test
+  void deletedInReverseOrderOfAfter() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var slowDeleter =
+        new TestDeleterDependent("SLOW_DELETER") {
+          @Override
+          public void delete(TestCustomResource primary, Context<TestCustomResource> context) {
+            try {
+              Thread.sleep(200);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            super.delete(primary, context);
+          }
+        };
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .dependsOn(drDeleter)
+            .addDependentResourceAndConfigure(slowDeleter)
+            .dependsOn(drDeleter)
+            .after(drDeleter2)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .deleted(slowDeleter, drDeleter2, drDeleter)
+        .reconciledInOrder(slowDeleter, drDeleter2, drDeleter);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+  }
+
+  @Test
+  void afterOrderNotReversedWhenDeletedThroughDifferentPreconditions() {
+    var drDeleterY = new TestDeleterDependent("DR_DELETER_Y");
+    var drA = new TestDeleterDependent("DR_A");
+    var drB = new TestDeleterDependent("DR_B");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drA)
+            .dependsOn(drDeleter)
+            .addDependentResourceAndConfigure(drDeleterY)
+            .withReconcilePrecondition(notMetCondition)
+            .after(drA)
+            .addDependentResourceAndConfigure(drB)
+            .dependsOn(drDeleterY)
+            .after(drA)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .deleted(drA, drB, drDeleter, drDeleterY)
+        .reconciledInOrder(drA, drB, drDeleterY);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+  }
+
+  @Test
+  void ownPreconditionsNotMetDeletedInAfterOrder() {
+    var drDeleter2 = new TestDeleterDependent("DR_DELETER_2");
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResourceAndConfigure(drDeleter)
+            .withReconcilePrecondition(notMetCondition)
+            .addDependentResourceAndConfigure(drDeleter2)
+            .withReconcilePrecondition(notMetCondition)
+            .after(drDeleter)
+            .build();
+
+    var res = workflow.reconcile(new TestCustomResource(), mockContext);
+
+    assertThat(executionHistory)
+        .deleted(drDeleter, drDeleter2)
+        .reconciledInOrder(drDeleter, drDeleter2);
+    Assertions.assertThat(res.getErroredDependents()).isEmpty();
+  }
+
+  @Test
+  void cannotBothDependOnAndBeAfterTheSameDependent() {
+    var builder =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(dr1)
+            .addDependentResourceAndConfigure(dr2)
+            .dependsOn(dr1);
+
+    assertThrows(IllegalStateException.class, () -> builder.after(dr1));
+  }
+
+  @Test
   void triangleOnceConditionNotMet() {
     var workflow =
         new WorkflowBuilder<TestCustomResource>()

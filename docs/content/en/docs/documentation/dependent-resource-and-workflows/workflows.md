@@ -26,6 +26,8 @@ reconciliation process.
 - **Dependent resource** (DR) - are the resources being managed in a given reconciliation logic.
 - **Depends-on relation** - a `B` DR depends on another `A` DR if `B` needs to be reconciled
   after `A`.
+- **After relation** - a `B` DR is after another `A` DR if `B` needs to be reconciled after `A`
+  has been processed, even if `A` is not reconciled, see [below](#after-relation).
 - **Reconcile precondition** - is a condition on a given DR that needs to be become true before the
   DR is reconciled. This also allows to define optional resources that would, for example, only be
   created if a flag in a custom resource `.spec` has some specific value. By default, the DR is
@@ -139,6 +141,81 @@ public class IngressCondition
 ```
 
 See also the related [integration test](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework/src/test/java/io/javaoperatorsdk/operator/workflow/retainprecondition/RetainPreconditionReconciler.java).
+
+### After relation
+
+A depends-on relation means that `B` is only reconciled once `A` is reconciled and ready, and that
+`B` is deleted if `A`'s reconcile precondition is not met. This does not fit when `A` is optional:
+for example, a TLS `Secret` that is only created if TLS is enabled, and a `Deployment` that should
+wait for the `Secret` if there is one, but should be reconciled in any case. The after relation
+covers this case:
+
+```java
+@Workflow(dependents = {
+    @Dependent(name = "tls-secret", type = TlsSecretDependentResource.class,
+        reconcilePrecondition = TlsEnabledCondition.class),
+    @Dependent(type = DeploymentDependentResource.class, after = "tls-secret")
+})
+```
+
+or, for standalone workflows:
+
+```java
+new WorkflowBuilder<MyCustomResource>()
+    .addDependentResourceAndConfigure(tlsSecretDR)
+    .withReconcilePrecondition(new TlsEnabledCondition())
+    .addDependentResourceAndConfigure(deploymentDR)
+    .after(tlsSecretDR)
+    .build();
+```
+
+`B` is considered for reconciliation once all the DRs it is after have been processed. Whether `B`
+is then actually reconciled still depends on its own activation condition and reconcile
+precondition, like for any other DR:
+
+| `A`'s outcome | `B` |
+|---|---|
+| reconciled, ready or not | is considered for reconciliation |
+| reconcile precondition not met (`DELETE` policy), and `A` deleted with its delete postcondition met | is considered for reconciliation, not deleted along with `A` |
+| deleted because the reconcile precondition or activation condition of a DR `A` depends on is not met, with its delete postcondition met | is considered for reconciliation, not deleted along with `A` |
+| to be deleted, but its delete postcondition, or that of a DR depending on `A`, is not met yet | is not reconciled in this reconciliation; it is considered in a later one once these are met, for example when `A`'s deletion triggers a new reconciliation (the workflow does not reschedule by itself) |
+| reconcile precondition not met with the `RETAIN` policy | is considered for reconciliation |
+| activation condition not met, and the DRs depending on `A` deleted with their delete postconditions met | is considered for reconciliation |
+| error | is not reconciled |
+| not processed, e.g. because a DR `A` depends on is not ready or is retained (see the note below) | is not reconciled |
+
+When `A`'s reconcile precondition is not met with the default `DELETE` policy, the DRs that depend
+on `A` are deleted first, with their delete postconditions met, then `A`, and only then is `B`
+considered. Without a delete postcondition, `A` counts as deleted as soon as its deletion has been
+requested, or right away if it doesn't implement `Deleter`. If `B` must only run once `A` is
+actually gone from the cluster, give `A` a delete postcondition such as
+`KubernetesResourceDeletedCondition`.
+
+{{% alert title="Non-trivial case: a retained DR further up" color="warning" %}}
+A DR that `B` is after still follows its own depends-on relations. Take `A`, whose reconcile
+precondition uses the `RETAIN` policy, `P`, which depends on `A`, and `B`, which is after `P`:
+
+```text
+A (RETAIN) <- P - B
+```
+
+While `A`'s precondition is not met, `A` is retained, so `P` is neither reconciled nor deleted.
+`P` is therefore never processed, and `B` is not reconciled either, for as long as `A` stays
+retained. With the default `DELETE` policy, `P` would be deleted instead, and `B` would then be
+considered for reconciliation. If `B` must go ahead in that case too, make it after `A` rather
+than `P`, at the cost of no longer being ordered after `P`.
+{{% /alert %}}
+
+Since `B` doesn't wait for `A` to be ready, `B`'s own conditions can check what they need from `A`,
+for example a generated hostname. Both relations can be combined, `C` depending on `A` and being
+after `B`, but a DR cannot both depend on and be after the same DR.
+
+On cleanup, `B` is deleted before `A`. The same holds when both are deleted because the reconcile
+precondition, or activation condition, of a DR they both (transitively) depend on is not met,
+provided `A` is not also being deleted because of a DR that `B` doesn't depend on. If `A` and `B`
+are deleted because of different DRs, their deletion order is not guaranteed. If `A` and `B` are
+deleted because their own reconcile preconditions are not met, `A` is processed, and so deleted,
+first: `B`'s precondition is only evaluated once `A` has been processed.
 
 ## Defining Workflows
 
@@ -289,21 +366,23 @@ demonstrated using examples:
 ### Rules
 
 1. A workflow is a Directed Acyclic Graph (DAG) build from the DRs and their associated
-   `depends-on` relations.
-2. Root nodes, i.e. nodes in the graph that do not depend on other nodes are reconciled first,
-   in a parallel manner.
+   `depends-on` and `after` relations.
+2. Root nodes, i.e. nodes in the graph that neither depend on nor are after other nodes, are
+   reconciled first, in a parallel manner.
 3. A DR is reconciled if it does not depend on any other DRs, or *ALL* the DRs it depends on are
-   reconciled and ready. If a DR defines a reconcile pre-condition and/or an activation condition,
+   reconciled and ready. A DR that is after other DRs is additionally only reconciled once all
+   those DRs have been processed, see [After Relation](#after-relation). If a DR defines a reconcile pre-condition and/or an activation condition,
    then these condition must become `true` before the DR is reconciled.
 4. A DR is considered *ready* if it got successfully reconciled and any ready post-condition it
    might define is `true`.
-5. If a DR's reconcile pre-condition is not met, this DR is deleted, and all the DRs that depend
-   on the dependent resource are also recursively deleted. This does not apply if the
-   pre-condition uses the `RETAIN` policy, in which case neither the DR nor its dependents are
-   deleted (see
+5. If a DR's reconcile pre-condition is not met, the DRs that depend on it are recursively
+   deleted, and then the DR itself. With the `RETAIN` policy, neither the DR nor the DRs that
+   depend on it are deleted, and the DRs that depend on it are not reconciled either (see
    [Retaining resources when the reconcile precondition is not met](#retaining-resources-when-the-reconcile-precondition-is-not-met)).
-   This implies that
-   DRs are deleted in reverse order compared the one in which they are reconciled. The reason
+   In both cases, DRs that are only after the DR are not deleted: they are considered for
+   reconciliation once the DR has been retained, or deleted with its delete post-condition met,
+   see [After Relation](#after-relation). For depends-on relations, this implies that DRs are
+   deleted in reverse order compared the one in which they are reconciled. The reason
    for this behavior is (Will make a more detailed blog post about the design decision, much deeper
    than the reference documentation)
    The reasoning behind this behavior is as follows: a DR with a reconcile pre-condition is only
@@ -313,7 +392,9 @@ demonstrated using examples:
    follows that if the condition doesn't hold `true` anymore, the associated resource needs to
    be deleted because the resource shouldn't exist/have been created.
 6. If a DR's activation condition is not met, it won't be reconciled or deleted. If other DR's depend on it, those will
-   be recursively deleted in a way similar to reconcile pre-conditions. Event sources for a dependent resource with
+   be recursively deleted in a way similar to reconcile pre-conditions, regardless of the `NotMetPolicy`. DRs that are
+   only after it are not deleted: they are considered for reconciliation once the DRs depending on it have been
+   deleted. Event sources for a dependent resource with
    activation condition are registered/de-registered dynamically, thus during the reconciliation.
 7. For a DR to be deleted by a workflow, it needs to implement the `Deleter` interface, in which
    case its `delete` method will be called, unless it also implements the `GarbageCollected`
@@ -377,9 +458,9 @@ is not met, just for the whole workflow.
 
 ### Rules
 
-1. Delete is called on a DR if there is no DR that depends on it
-2. If a DR has DRs that depend on it, it will only be deleted if all these DRs are successfully
-   deleted without error and any delete post-condition is `true`.
+1. Delete is called on a DR if there is no DR that depends on it or is after it
+2. If a DR has DRs that depend on it or are after it, it will only be deleted if all these DRs are
+   successfully deleted without error and any delete post-condition is `true`.
 3. A DR is "manually" deleted (i.e. it's `Deleter.delete` method is called) if it implements the
    `Deleter` interface but does not implement `GarbageCollected`. If a DR does not implement
    `Deleter` interface, it is considered as deleted automatically.

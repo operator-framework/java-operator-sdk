@@ -17,6 +17,7 @@ package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.assertj.core.data.Index;
@@ -27,6 +28,7 @@ import io.javaoperatorsdk.operator.OperatorException;
 import io.javaoperatorsdk.operator.api.config.dependent.DependentResourceSpec;
 
 import static io.javaoperatorsdk.operator.processing.dependent.workflow.ManagedWorkflowTestUtils.createDRS;
+import static io.javaoperatorsdk.operator.processing.dependent.workflow.ManagedWorkflowTestUtils.createDRSWithAfter;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ManagedWorkflowSupportTest {
@@ -134,6 +136,30 @@ class ManagedWorkflowSupportTest {
   }
 
   @Test
+  void orderingConsidersAfter() {
+    assertThat(
+            managedWorkflowSupport.orderAndDetectCycles(
+                List.of(
+                    createDRSWithAfter(NAME_3, Set.of(NAME_1), Set.of(NAME_2)),
+                    createDRSWithAfter(NAME_2, Set.of(), Set.of(NAME_1)),
+                    createDRS(NAME_1))))
+        .map(DependentResourceSpec::getName)
+        .containsExactly(NAME_1, NAME_2, NAME_3);
+  }
+
+  @Test
+  void detectsCyclesAcrossDependsOnAndAfter() {
+    Assertions.assertThrows(
+        OperatorException.class,
+        () ->
+            managedWorkflowSupport.orderAndDetectCycles(
+                List.of(
+                    createDRS(NAME_1),
+                    createDRSWithAfter(NAME_2, Set.of(NAME_1), Set.of(NAME_3)),
+                    createDRS(NAME_3, NAME_2))));
+  }
+
+  @Test
   void detectsCyclesTrivialCases() {
     String NAME_3 = "name3";
     Assertions.assertThrows(
@@ -173,6 +199,38 @@ class ManagedWorkflowSupportTest {
                     createDRS(NAME_2, NAME_1, NAME_4),
                     createDRS(NAME_3, NAME_2),
                     createDRS(NAME_4, NAME_3))));
+  }
+
+  @Test
+  void createsWorkflowWithAfter() {
+    var workflow =
+        managedWorkflowSupport.createAsDefault(
+            List.of(createDRS(NAME_1), createDRSWithAfter(NAME_2, Set.of(), Set.of(NAME_1))));
+
+    assertThat(workflow.getTopLevelResources()).containsExactly(NAME_1);
+    assertThat(workflow.getBottomLevelResources()).containsExactly(NAME_2);
+  }
+
+  @Test
+  void failsOnUnknownAfterDependent() {
+    var specs = List.of(createDRS(NAME_1), createDRSWithAfter(NAME_2, Set.of(), Set.of("missing")));
+
+    var e =
+        Assertions.assertThrows(
+            OperatorException.class, () -> managedWorkflowSupport.orderAndDetectCycles(specs));
+
+    assertThat(e.getMessage()).contains(NAME_2, "missing");
+  }
+
+  @Test
+  void failsOnUnknownDependsOnDependent() {
+    var specs = List.of(createDRS(NAME_1), createDRS(NAME_2, "missing"));
+
+    var e =
+        Assertions.assertThrows(
+            OperatorException.class, () -> managedWorkflowSupport.orderAndDetectCycles(specs));
+
+    assertThat(e.getMessage()).contains(NAME_2, "missing");
   }
 
   @Test

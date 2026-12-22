@@ -77,7 +77,7 @@ public class ManagedWorkflowSupport {
     final var drInfosByName = createDRInfos(dependentResourceSpecs);
     final var orderedSpecs = new ArrayList<DependentResourceSpec>(dependentResourceSpecs.size());
     final var alreadyVisited = new HashSet<String>();
-    var toVisit = getTopDependentResources(dependentResourceSpecs);
+    var toVisit = getTopDependentResources(drInfosByName);
 
     while (!toVisit.isEmpty()) {
       final var toVisitNext = new HashSet<DependentResourceSpec>();
@@ -92,7 +92,7 @@ public class ManagedWorkflowSupport {
             if (drInfo != null) {
               drInfo.waitingForCompletion.forEach(
                   spec -> {
-                    if (isReadyForVisit(spec, alreadyVisited, name)) {
+                    if (isReadyForVisit(drInfosByName.get(spec.getName()), alreadyVisited, name)) {
                       toVisitNext.add(spec);
                     }
                   });
@@ -124,10 +124,12 @@ public class ManagedWorkflowSupport {
   private static class DRInfo {
 
     private final DependentResourceSpec spec;
+    private final Set<String> predecessors;
     private final List<DependentResourceSpec> waitingForCompletion;
 
     private DRInfo(DependentResourceSpec spec) {
       this.spec = spec;
+      this.predecessors = predecessors(spec);
       this.waitingForCompletion = new LinkedList<>();
     }
 
@@ -141,8 +143,8 @@ public class ManagedWorkflowSupport {
   }
 
   private boolean isReadyForVisit(
-      DependentResourceSpec dr, Set<String> alreadyVisited, String alreadyPresentName) {
-    for (var name : dr.getDependsOn()) {
+      DRInfo drInfo, Set<String> alreadyVisited, String alreadyPresentName) {
+    for (var name : drInfo.predecessors) {
       if (name.equals(alreadyPresentName)) {
         continue;
       }
@@ -153,10 +155,19 @@ public class ManagedWorkflowSupport {
     return true;
   }
 
-  private Set<DependentResourceSpec> getTopDependentResources(
-      List<DependentResourceSpec> dependentResourceSpecs) {
-    return dependentResourceSpecs.stream()
-        .filter(r -> r.getDependsOn().isEmpty())
+  private static Set<String> predecessors(DependentResourceSpec<?, ?, ?> spec) {
+    if (spec.getAfter().isEmpty()) {
+      return spec.getDependsOn();
+    }
+    final var predecessors = new HashSet<>(spec.getDependsOn());
+    predecessors.addAll(spec.getAfter());
+    return predecessors;
+  }
+
+  private Set<DependentResourceSpec> getTopDependentResources(Map<String, DRInfo> drInfosByName) {
+    return drInfosByName.values().stream()
+        .filter(info -> info.predecessors.isEmpty())
+        .map(info -> info.spec)
         .collect(Collectors.toSet());
   }
 
@@ -168,13 +179,22 @@ public class ManagedWorkflowSupport {
             .collect(Collectors.toMap(DRInfo::name, Function.identity()));
 
     // then populate the reverse depends on information
-    dependentResourceSpecs.forEach(
-        spec ->
-            spec.getDependsOn()
-                .forEach(
+    infos
+        .values()
+        .forEach(
+            info ->
+                info.predecessors.forEach(
                     name -> {
                       final var drInfo = infos.get(name);
-                      drInfo.add(spec);
+                      if (drInfo == null) {
+                        throw new OperatorException(
+                            "Dependent resource '"
+                                + info.name()
+                                + "' depends on or is after unknown dependent resource '"
+                                + name
+                                + "'");
+                      }
+                      drInfo.add(info.spec);
                     }));
 
     return infos;
