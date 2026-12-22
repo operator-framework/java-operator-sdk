@@ -69,7 +69,11 @@ public class BenchmarkRunner {
           .computeIfAbsent(runResult.getParams().getBenchmark(), benchmark -> new ArrayList<>())
           .add(
               new Measurement(
-                  measurementName(params), primary.getScore(), primary.getScoreUnit(), params));
+                  measurementName(params),
+                  primary.getScore(),
+                  primary.getScoreUnit(),
+                  params,
+                  scoreError(primary.getScoreError())));
     }
     measurementsByBenchmark.forEach(
         (benchmark, measurements) -> {
@@ -92,6 +96,11 @@ public class BenchmarkRunner {
       params.put(name, benchmarkParams.getParam(name));
     }
     return params;
+  }
+
+  private static Double scoreError(double error) {
+    // JMH reports NaN when there are too few iterations to compute a confidence interval
+    return Double.isFinite(error) ? error : null;
   }
 
   private static String measurementName(Map<String, String> params) {

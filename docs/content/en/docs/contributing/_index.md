@@ -44,6 +44,8 @@ Format commit messages following [conventional commit](https://www.conventionalc
 
 ### Testing and Review
 - GitHub Actions will run the test suite on your PR
+- PRs touching the core also get a comment comparing the JMH benchmarks with the base commit, see
+  the [Performance](/performance/) page for the history of the results
 - All code must pass tests
 - New code must include new tests
 - All PRs require review and sign-off from another developer

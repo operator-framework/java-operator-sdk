@@ -21,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Java and Maven
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -34,38 +34,20 @@ jobs:
         run: |
           java -Dperformance.results.dir=performance-tests/jmh/target/performance-results \
             -Dperformance.results.branch=${{ github.ref_name }} \
-            -jar performance-tests/jmh/target/benchmarks.jar \
-            -rf json -rff performance-tests/jmh/target/jmh-result.json
-      - name: Upload benchmark results
-        uses: actions/upload-artifact@v4
-        with:
-          name: jmh-result
-          path: performance-tests/jmh/target/jmh-result.json
+            -jar performance-tests/jmh/target/benchmarks.jar
       - name: Upload performance results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: performance-results-jmh
           path: performance-tests/jmh/target/performance-results
-      - name: Store benchmark result
-        uses: benchmark-action/github-action-benchmark@v1
-        if: github.ref == 'refs/heads/main'
-        with:
-          tool: 'jmh'
-          output-file-path: performance-tests/jmh/target/jmh-result.json
-          auto-push: true
-          alert-threshold: '130%'
-          comment-on-alert: true
-          fail-on-alert: false
-          gh-pages-branch: gh-pages
-          benchmark-data-dir-path: dev/bench
 
   in-process-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Java and Maven
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -77,7 +59,7 @@ jobs:
             -Dperformance.results.branch=${{ github.ref_name }} \
             -pl performance-tests/jmh --file pom.xml
       - name: Upload performance results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: performance-results-in-process
           path: performance-tests/jmh/target/performance-results
@@ -86,9 +68,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Java and Maven
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -106,7 +88,7 @@ jobs:
             -Dperformance.results.branch=${{ github.ref_name }} \
             -pl performance-tests/e2e --file pom.xml
       - name: Upload performance results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: performance-results-e2e
           path: performance-tests/e2e/target/performance-results
@@ -118,12 +100,16 @@ jobs:
     if: github.ref_name == 'main' || github.ref_name == 'next'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # two pushes in quick succession would otherwise race when pushing to the results branch
+    concurrency:
+      group: performance-results
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Set up Java and Maven
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -133,7 +119,7 @@ jobs:
           ./mvnw ${MAVEN_ARGS} package -Dmaven.test.skip=true \
             -pl performance-tests/reporting -am --file pom.xml
       - name: Download the results of all performance test jobs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: performance-results-*
           # all jobs of a run write into the same directory, named after the commit

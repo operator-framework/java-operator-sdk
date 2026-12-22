@@ -24,9 +24,10 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Regenerates {@value #INDEX_FILE} for a results directory by scanning the run directories in it.
- * Rebuilding instead of appending keeps the index correct no matter in which order runs are added,
- * and avoids conflicts when several jobs contribute results for the same commit.
+ * Regenerates {@value #INDEX_FILE} and {@value #HISTORY_FILE} for a results directory by scanning
+ * the run directories in it. Rebuilding instead of appending keeps the index correct no matter in
+ * which order runs are added, and avoids conflicts when several jobs contribute results for the
+ * same commit.
  *
  * <p>Invoked by CI after the results of a commit have been merged onto the results branch:
  *
@@ -38,6 +39,7 @@ import java.util.stream.Stream;
 public final class ResultsIndexer {
 
   public static final String INDEX_FILE = "index.json";
+  public static final String HISTORY_FILE = "history.json";
 
   private ResultsIndexer() {}
 
@@ -51,7 +53,31 @@ public final class ResultsIndexer {
     var index = index(resultsDirectory);
     var indexFile = resultsDirectory.resolve(INDEX_FILE);
     Json.write(indexFile, index);
+    Json.write(resultsDirectory.resolve(HISTORY_FILE), history(resultsDirectory, index));
     System.out.println("Indexed " + index.runs().size() + " run(s) into " + indexFile);
+  }
+
+  /** Collects the measurements of all runs of an index into time series. */
+  public static ResultsHistory history(Path resultsDirectory, ResultsIndex index)
+      throws IOException {
+    var resultsByRun = new ArrayList<List<TestResult>>();
+    for (var run : index.runs()) {
+      resultsByRun.add(results(resultsDirectory.resolve(run.directory())));
+    }
+    return ResultsHistory.of(index.runs(), resultsByRun);
+  }
+
+  /** Reads the result files of all test types of a run directory, in a stable order. */
+  public static List<TestResult> results(Path runDirectory) throws IOException {
+    var results = new ArrayList<TestResult>();
+    for (var type : types(runDirectory)) {
+      try (Stream<Path> files = Files.list(runDirectory.resolve(type))) {
+        for (var file : files.filter(path -> path.toString().endsWith(".json")).sorted().toList()) {
+          results.add(Json.read(file, TestResult.class));
+        }
+      }
+    }
+    return results;
   }
 
   /** Reads all runs of a results directory, ordered from the oldest to the newest commit. */

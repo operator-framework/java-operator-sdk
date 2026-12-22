@@ -76,6 +76,7 @@ jobs and commits them to the **`performance-test-results`** branch, which holds 
 ```
 performance-tests/results/
 ├── index.json                                    all runs, ordered oldest to newest commit
+├── history.json                                  every measurement of every run as a time series
 └── 20260825T070249Z-b2bace4/                     <commit timestamp>-<short commit>
     ├── run.json                                  commit, branch and timestamps of the run
     ├── jmh/
@@ -90,8 +91,9 @@ A run directory is named after the commit, prefixed with the **commit** timestam
 tests ran) so that runs sort chronologically without consulting the git history, and so that a re-run
 of a commit replaces its directory, dropping the results of the previous run. `index.json`
 additionally lists the runs in order with their commit, branch and the categories of tests that
-produced results, which is what tooling should read instead of listing directories. It is
-regenerated from the run directories after every push:
+produced results, which is what tooling should read instead of listing directories.
+`history.json` holds the values of each measurement across all runs, so that they can be charted
+from a single file. Both are regenerated from the run directories after every push:
 
 ```shell
 java -cp performance-tests/reporting/target/performance-results-tools.jar \
@@ -99,3 +101,31 @@ java -cp performance-tests/reporting/target/performance-results-tools.jar \
 ```
 
 The branch is created by the workflow on its first run and needs no manual setup.
+
+The results are charted on the [Performance](https://javaoperatorsdk.io/performance/) page of the
+documentation site. The page reads `history.json` from the results branch, so new results show up
+without redeploying the site. To preview the page with other results, copy a `history.json` to
+`docs/static/` (without committing it) and run `HUGO_PARAMS_PERFORMANCERESULTSURL=/history.json hugo
+server` in `docs/`.
+
+## PR check
+
+The `Performance Check` workflow runs on pull requests that touch `operator-framework-core/src/main`
+or `performance-tests`. It builds the JMH benchmarks of the base commit and of the PR, runs both on
+the same runner, and compares them with `ResultsComparator`:
+
+```shell
+java -cp performance-tests/reporting/target/performance-results-tools.jar \
+  io.javaoperatorsdk.operator.performance.results.ResultsComparator \
+  <base results dir> <head results dir> <threshold %> <markdown file>
+```
+
+A measurement counts as a regression or an improvement when it changed by more than 10% and by more
+than the JMH error margins of both runs together. The comparison is written to the job summary and
+posted as a single PR comment by the `Performance Check Comment` workflow, which updates that
+comment on later runs. A regression never fails the check: shared runners are too noisy for that, so
+treat a regression as a reason to re-run and to look closer. The in-process and end-to-end tests are
+not part of the check, they are too noisy for a comparison of two single runs.
+
+To compare two arbitrary commits, run the workflow manually on one of them and pass the other one
+as `base`.
