@@ -499,18 +499,25 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  @Timeout(10)
   void afterReconciledAfterUpstreamReconciled() {
+    var downstreamStarted = new CountDownLatch(1);
+    var overlapped = new AtomicBoolean();
+    var upstream = upstreamDetectingOverlap("UPSTREAM", downstreamStarted, overlapped);
+    var downstream = downstreamSignalingStart("DOWNSTREAM", downstreamStarted);
     var workflow =
         new WorkflowBuilder<TestCustomResource>()
-            .addDependentResource(dr1)
-            .addDependentResourceAndConfigure(dr2)
-            .after(dr1)
+            .addDependentResource(upstream)
+            .addDependentResourceAndConfigure(downstream)
+            .after(upstream)
             .build();
 
     var res = workflow.reconcile(new TestCustomResource(), mockContext);
 
-    assertThat(executionHistory).reconciledInOrder(dr1, dr2);
-    Assertions.assertThat(res.getReconciledDependents()).containsExactlyInAnyOrder(dr1, dr2);
+    assertFalse(overlapped.get(), "downstream started while its upstream was still reconciling");
+    assertThat(executionHistory).reconciledInOrder(upstream, downstream);
+    Assertions.assertThat(res.getReconciledDependents())
+        .containsExactlyInAnyOrder(upstream, downstream);
   }
 
   @Test
@@ -603,23 +610,58 @@ class WorkflowReconcileExecutorTest extends AbstractWorkflowExecutorTest {
   }
 
   @Test
+  @Timeout(10)
   void afterReconciledOnceAllUpstreamsProcessed() {
+    var downstreamStarted = new CountDownLatch(1);
+    var overlapped = new AtomicBoolean();
+    var slowUpstream = upstreamDetectingOverlap("SLOW_UPSTREAM", downstreamStarted, overlapped);
+    var downstream = downstreamSignalingStart("DOWNSTREAM", downstreamStarted);
     var workflow =
         new WorkflowBuilder<TestCustomResource>()
             .addDependentResourceAndConfigure(drDeleter)
             .withReconcilePrecondition(notMetCondition)
-            .addDependentResource(dr1)
-            .addDependentResourceAndConfigure(dr2)
-            .after(drDeleter, dr1)
+            .addDependentResource(slowUpstream)
+            .addDependentResourceAndConfigure(downstream)
+            .after(drDeleter, slowUpstream)
             .build();
 
     var res = workflow.reconcile(new TestCustomResource(), mockContext);
 
+    assertFalse(overlapped.get(), "downstream started before all its upstreams were processed");
     assertThat(executionHistory)
         .deleted(drDeleter)
-        .reconciledInOrder(drDeleter, dr2)
-        .reconciledInOrder(dr1, dr2);
-    Assertions.assertThat(res.getReconciledDependents()).containsExactlyInAnyOrder(dr1, dr2);
+        .reconciledInOrder(drDeleter, downstream)
+        .reconciledInOrder(slowUpstream, downstream);
+    Assertions.assertThat(res.getReconciledDependents())
+        .containsExactlyInAnyOrder(slowUpstream, downstream);
+  }
+
+  private TestDependent upstreamDetectingOverlap(
+      String name, CountDownLatch downstreamStarted, AtomicBoolean overlapped) {
+    return new TestDependent(name) {
+      @Override
+      public ReconcileResult<ConfigMap> reconcile(
+          TestCustomResource primary, Context<TestCustomResource> context) {
+        try {
+          overlapped.set(downstreamStarted.await(200, TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException(e);
+        }
+        return super.reconcile(primary, context);
+      }
+    };
+  }
+
+  private TestDependent downstreamSignalingStart(String name, CountDownLatch downstreamStarted) {
+    return new TestDependent(name) {
+      @Override
+      public ReconcileResult<ConfigMap> reconcile(
+          TestCustomResource primary, Context<TestCustomResource> context) {
+        downstreamStarted.countDown();
+        return super.reconcile(primary, context);
+      }
+    };
   }
 
   @Test
