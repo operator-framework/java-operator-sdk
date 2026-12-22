@@ -183,6 +183,14 @@ public class ManagedWorkflowSupport {
                 .forEach(
                     name -> {
                       final var drInfo = infos.get(name);
+                      if (drInfo == null) {
+                        throw new OperatorException(
+                            "Dependent resource '"
+                                + spec.getName()
+                                + "' depends on or is after unknown dependent resource '"
+                                + name
+                                + "'");
+                      }
                       drInfo.add(spec);
                     }));
 
