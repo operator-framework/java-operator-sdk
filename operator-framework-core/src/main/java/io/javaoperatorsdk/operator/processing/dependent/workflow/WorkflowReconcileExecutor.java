@@ -17,6 +17,7 @@ package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -178,7 +179,7 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
               dependentResourceNode,
               primaryID);
           markAsRetained(dependentResourceNode);
-          handleAfterDependentsReconcile(dependentResourceNode);
+          handleReconcileOf(dependentResourceNode.getAfterDependents(), dependentResourceNode);
         } else {
           conditionNotMetNodes.add(dependentResourceNode);
         }
@@ -192,11 +193,11 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
       boolean isReadyPostconditionMet =
           isConditionMet(dependentResourceNode.getReadyPostcondition(), dependentResourceNode);
       markAsReconciled(dependentResourceNode, reconcileResult);
-      handleAfterDependentsReconcile(dependentResourceNode);
+      handleReconcileOf(dependentResourceNode.getAfterDependents(), dependentResourceNode);
       if (isReadyPostconditionMet) {
         log.debug(
             "Setting already reconciled for: {} primaryID: {}", dependentResourceNode, primaryID);
-        handleDependentsReconcile(dependentResourceNode);
+        handleReconcileOf(dependentResourceNode.getParents(), dependentResourceNode);
       } else {
         log.debug("Setting already reconciled but not ready for: {}", dependentResourceNode);
       }
@@ -230,7 +231,7 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
       markAsVisited(dependentResourceNode);
       if (deletePostConditionMet) {
         handleDependentDeleted(dependentResourceNode);
-        handleAfterDependentsReconcile(dependentResourceNode);
+        handleReconcileOf(dependentResourceNode.getAfterDependents(), dependentResourceNode);
       }
     }
   }
@@ -251,31 +252,12 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
     dependentResourceNode.getAfter().forEach(this::handleDelete);
   }
 
-  private synchronized void handleAfterDependentsReconcile(
-      DependentResourceNode<?, P> dependentResourceNode) {
-    dependentResourceNode
-        .getAfterDependents()
-        .forEach(
-            d -> {
-              log.debug(
-                  "Handle reconcile for: {} after: {} primaryID: {}",
-                  d,
-                  dependentResourceNode,
-                  primaryID);
-              handleReconcile(d);
-            });
-  }
-
-  private synchronized void handleDependentsReconcile(
-      DependentResourceNode<?, P> dependentResourceNode) {
-    var dependents = dependentResourceNode.getParents();
+  private synchronized void handleReconcileOf(
+      List<DependentResourceNode> dependents, DependentResourceNode<?, P> trigger) {
     dependents.forEach(
         d -> {
           log.debug(
-              "Handle reconcile for dependent: {} of parent:{} primaryID: {}",
-              d,
-              dependentResourceNode,
-              primaryID);
+              "Handle reconcile for: {} triggered by: {} primaryID: {}", d, trigger, primaryID);
           handleReconcile(d);
         });
   }
@@ -330,8 +312,7 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
   }
 
   private boolean hasErroredParent(DependentResourceNode<?, ?> dependentResourceNode) {
-    return dependentResourceNode.getDependsOn().stream().anyMatch(this::isInError)
-        || dependentResourceNode.getAfter().stream().anyMatch(this::isInError);
+    return dependentResourceNode.getDependsOn().stream().anyMatch(this::isInError);
   }
 
   private WorkflowReconcileResult createReconcileResult() {
