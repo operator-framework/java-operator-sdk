@@ -182,7 +182,7 @@ precondition, like for any other DR:
 | reconcile precondition not met with the `RETAIN` policy | is considered for reconciliation |
 | activation condition not met, and the DRs depending on `A` deleted with their delete postconditions met | is considered for reconciliation |
 | error | is not reconciled |
-| not processed, e.g. because a DR `A` depends on is not ready or is retained | is not reconciled |
+| not processed, e.g. because a DR `A` depends on is not ready or is retained (see the note below) | is not reconciled |
 
 When `A`'s reconcile precondition is not met with the default `DELETE` policy, the DRs that depend
 on `A` are deleted first, with their delete postconditions met, then `A`, and only then is `B`
@@ -190,6 +190,21 @@ considered. Without a delete postcondition, `A` counts as deleted as soon as its
 requested, or right away if it doesn't implement `Deleter`. If `B` must only run once `A` is
 actually gone from the cluster, give `A` a delete postcondition such as
 `KubernetesResourceDeletedCondition`.
+
+{{% alert title="Non-trivial case: a retained DR further up" color="warning" %}}
+A DR that `B` is after still follows its own depends-on relations. Take `A`, whose reconcile
+precondition uses the `RETAIN` policy, `P`, which depends on `A`, and `B`, which is after `P`:
+
+```text
+A (RETAIN) <- P - B
+```
+
+While `A`'s precondition is not met, `A` is retained, so `P` is neither reconciled nor deleted.
+`P` is therefore never processed, and `B` is not reconciled either, for as long as `A` stays
+retained. With the default `DELETE` policy, `P` would be deleted instead, and `B` would then be
+considered for reconciliation. If `B` must go ahead in that case too, make it after `A` rather
+than `P`, at the cost of no longer being ordered after `P`.
+{{% /alert %}}
 
 Since `B` doesn't wait for `A` to be ready, `B`'s own conditions can check what they need from `A`,
 for example a generated hostname. Both relations can be combined, `C` depending on `A` and being
