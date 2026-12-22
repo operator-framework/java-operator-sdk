@@ -1,7 +1,6 @@
 ---
 title: Performance
-menu: {main: {weight: 4}}
-type: performance
+weight: 90
 ---
 
 Results of the performance tests of the SDK, measured on every commit to `main` and `next`.
@@ -21,3 +20,5 @@ the same benchmarks compared against their base commit in a comment.
 
 See the [performance tests README](https://github.com/operator-framework/java-operator-sdk/tree/main/performance-tests)
 for how the tests are run and how the results are stored.
+
+{{< performance-charts >}}
