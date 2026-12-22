@@ -15,8 +15,8 @@
  */
 package io.javaoperatorsdk.operator.monitoring.micrometer;
 
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -103,7 +103,7 @@ public abstract class AbstractMicrometerMetricsTestFixture {
   }
 
   static class TestSimpleMeterRegistry extends SimpleMeterRegistry {
-    private final Set<Meter.Id> removed = new HashSet<>();
+    private final Set<Meter.Id> removed = ConcurrentHashMap.newKeySet();
 
     @Override
     public Meter remove(Meter.Id mappedId) {
