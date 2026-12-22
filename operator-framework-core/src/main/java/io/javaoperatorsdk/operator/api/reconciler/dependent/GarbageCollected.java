@@ -24,9 +24,11 @@ import io.javaoperatorsdk.operator.api.reconciler.Context;
  * express that the resource deletion is handled by the controller during {@link
  * DependentResource#reconcile(HasMetadata, Context)}. This takes effect during a reconciliation
  * workflow, but not during a cleanup workflow, when a {@code reconcilePrecondition} is not met for
- * the resource. In this case, {@link #delete(HasMetadata, Context)} is called. During a cleanup
- * workflow, however, {@link #delete(HasMetadata, Context)} is not called, letting the Kubernetes
- * garbage collector do its work instead (using owner references).
+ * the resource (with the default {@link
+ * io.javaoperatorsdk.operator.processing.dependent.workflow.NotMetPolicy#DELETE} policy). In this
+ * case, {@link #delete(HasMetadata, Context)} is called. During a cleanup workflow, however, {@link
+ * #delete(HasMetadata, Context)} is not called, letting the Kubernetes garbage collector do its
+ * work instead (using owner references).
  *
  * <p>If a dependent resource implement this interface, an owner reference pointing to the
  * associated primary resource will be automatically added to this managed resource.

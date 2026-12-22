@@ -28,7 +28,9 @@ reconciliation process.
   after `A`.
 - **Reconcile precondition** - is a condition on a given DR that needs to be become true before the
   DR is reconciled. This also allows to define optional resources that would, for example, only be
-  created if a flag in a custom resource `.spec` has some specific value.
+  created if a flag in a custom resource `.spec` has some specific value. By default, the DR is
+  deleted if the condition is not met, but it can also be retained instead, see
+  [below](#retaining-resources-when-the-reconcile-precondition-is-not-met).
 - **Ready postcondition** - is a condition on a given DR to prevent the workflow from
   proceeding until the condition checking whether the DR is ready holds true
 - **Delete postcondition** - is a condition on a given DR to check if the reconciliation of
@@ -68,6 +70,75 @@ evaluated. You can access that result from the `ManagedWorkflowAndDependentResou
 reconciliation `Context`. You can then access individual condition results using the `
 getDependentConditionResult` methods. You can see an example of this
 in [this integration test](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework/src/test/java/io/javaoperatorsdk/operator/workflow/workflowallfeature/WorkflowAllFeatureReconciler.java).
+
+### Retaining resources when the reconcile precondition is not met
+
+By default, when a reconcile precondition is not met, the secondary resource is deleted, as are the
+ones of the dependents depending on it. This is not always desirable: for example, you might want
+to stop touching a resource while the primary resource is paused, or leave an `Ingress` alone on a
+cluster where a `Route` is used instead. In that case, set the `NotMetPolicy` of the precondition
+to `RETAIN`:
+
+```java
+@Workflow(dependents = {
+    @Dependent(type = IngressDependentResource.class,
+        reconcilePrecondition = NotOpenShiftCondition.class,
+        reconcilePreconditionNotMetPolicy = NotMetPolicy.RETAIN)
+})
+```
+
+or, for standalone workflows:
+
+```java
+new WorkflowBuilder<MyCustomResource>()
+    .addDependentResourceAndConfigure(ingressDR)
+    .withReconcilePrecondition(new NotOpenShiftCondition(), NotMetPolicy.RETAIN)
+    .build();
+```
+
+`withReconcilePrecondition(condition)`, without a policy, uses the default `DELETE` policy, also
+when a policy was set by a previous call for the same DR. The policy only applies to a reconcile
+precondition: setting `RETAIN` without one has no effect, and a warning is logged when the workflow
+is created.
+
+When a precondition with `RETAIN` is not met, the secondary resource is neither reconciled nor
+deleted, and the DRs depending on it are not reconciled and not deleted because of it either.
+Retained DRs are listed by `WorkflowReconcileResult.getRetainedDependents()`. Since their ready
+postcondition is not evaluated, they are also reported as not ready: they are part of
+`getNotReadyDependents()`, and `allDependentResourcesReady()` returns `false` while a DR is
+retained.
+
+Note that this only applies to the DR's own precondition: if a DR it depends on is deleted because
+its own precondition is not met, or its activation condition is not met, the retained DR is deleted
+as well, as usual. Similarly, a DR depending on both a retained DR and a DR that is deleted this way
+(a precondition not met with the default `DELETE` policy, or an activation condition not met) is
+deleted.
+
+The policy only applies to reconciliation: on [cleanup](#cleanup), retained DRs are deleted like
+any other DR.
+
+A `DetailedCondition` can also decide at runtime what should happen, overriding the configured
+policy:
+
+```java
+public class IngressCondition
+    implements DetailedCondition<Ingress, MyCustomResource, String> {
+
+  @Override
+  public Result<String> detailedIsMet(DependentResource<Ingress, MyCustomResource> dependentResource,
+      MyCustomResource primary, Context<MyCustomResource> context) {
+    if (primary.getSpec().isPaused()) {
+      return Result.notMet("paused", NotMetPolicy.RETAIN);
+    }
+    if (!primary.getSpec().isIngressEnabled()) {
+      return Result.notMet("ingress disabled", NotMetPolicy.DELETE);
+    }
+    return Result.withResult(true, null);
+  }
+}
+```
+
+See also the related [integration test](https://github.com/operator-framework/java-operator-sdk/blob/main/operator-framework/src/test/java/io/javaoperatorsdk/operator/workflow/retainprecondition/RetainPreconditionReconciler.java).
 
 ## Defining Workflows
 
@@ -226,8 +297,12 @@ demonstrated using examples:
    then these condition must become `true` before the DR is reconciled.
 4. A DR is considered *ready* if it got successfully reconciled and any ready post-condition it
    might define is `true`.
-5. If a DR's reconcile pre-condition is not met, this DR is deleted. All the DRs that depend
-   on the dependent resource are also recursively deleted. This implies that
+5. If a DR's reconcile pre-condition is not met, this DR is deleted, and all the DRs that depend
+   on the dependent resource are also recursively deleted. This does not apply if the
+   pre-condition uses the `RETAIN` policy, in which case neither the DR nor its dependents are
+   deleted (see
+   [Retaining resources when the reconcile precondition is not met](#retaining-resources-when-the-reconcile-precondition-is-not-met)).
+   This implies that
    DRs are deleted in reverse order compared the one in which they are reconciled. The reason
    for this behavior is (Will make a more detailed blog post about the design decision, much deeper
    than the reference documentation)
@@ -292,6 +367,8 @@ stateDiagram-v2
 - If `5` had a delete post-condition that was `false`, `3` would not be deleted but `4`
   would still be because they don't depend on one another.
 - Similarly, if `5`'s deletion resulted in an error, `3` would not be deleted but `4` would be.
+- If `3`'s reconcile pre-condition is not met but uses the `RETAIN` policy, `1` and `2` would be
+  reconciled, while `3`, `4` and `5` would be neither reconciled nor deleted.
 
 ## Cleanup
 
