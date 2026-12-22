@@ -100,6 +100,62 @@ class WorkflowTest {
   }
 
   @Test
+  @SuppressWarnings({"rawtypes", "unchecked"})
+  void detectsCycleEvenIfThereIsATopLevelDependent() {
+    var independent = new DependentResourceNode(mockDependent("independent"));
+    var dr1 = new DependentResourceNode(mockDependent("dr1"));
+    var dr2 = new DependentResourceNode(mockDependent("dr2"));
+    var dr3 = new DependentResourceNode(mockDependent("dr3"));
+    dr1.addDependsOnRelation(dr2);
+    dr2.addDependsOnRelation(dr1);
+    dr3.addDependsOnRelation(dr2);
+    Set<DependentResourceNode> nodes = Set.of(independent, dr1, dr2, dr3);
+
+    var e = assertThrows(IllegalStateException.class, () -> new DefaultWorkflow<>(nodes));
+
+    assertThat(e.getMessage()).contains("[dr1, dr2, dr3]").doesNotContain("independent");
+  }
+
+  @Test
+  void detectsDependentsLeftUnreachableByReAddingADependent() {
+    var independent = mockDependent("independent");
+    var dr1 = mockDependent("dr1");
+    var dr2 = mockDependent("dr2");
+
+    var builder =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(independent)
+            .addDependentResource(dr1)
+            .addDependentResourceAndConfigure(dr2)
+            .dependsOn(dr1)
+            .addDependentResourceAndConfigure(dr1)
+            .dependsOn(dr2);
+
+    assertThrows(IllegalStateException.class, builder::build);
+  }
+
+  @Test
+  void acceptsDiamondWithoutReportingACycle() {
+    var dr1 = mockDependent("dr1");
+    var dr2 = mockDependent("dr2");
+    var dr3 = mockDependent("dr3");
+    var dr4 = mockDependent("dr4");
+
+    var workflow =
+        new WorkflowBuilder<TestCustomResource>()
+            .addDependentResource(dr1)
+            .addDependentResourceAndConfigure(dr2)
+            .dependsOn(dr1)
+            .addDependentResourceAndConfigure(dr3)
+            .dependsOn(dr1)
+            .addDependentResourceAndConfigure(dr4)
+            .dependsOn(dr2, dr3)
+            .buildAsDefaultWorkflow();
+
+    assertThat(workflow.size()).isEqualTo(4);
+  }
+
+  @Test
   void calculatesTopLevelResources() {
     var dr1 = mockDependent("dr1");
     var dr2 = mockDependent("dr2");
