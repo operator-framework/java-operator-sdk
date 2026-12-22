@@ -67,6 +67,7 @@ class StatusPatchNotLockingForNonSSAIT {
                           .getNumberOfExecutions())
                   .isEqualTo(1);
               var actual = operator.get(StatusPatchLockingCustomResource.class, TEST_RESOURCE_NAME);
+              assertThat(actual.getStatus()).isNotNull();
               assertThat(actual.getStatus().getValue()).isEqualTo(1);
               assertThat(actual.getMetadata().getGeneration()).isEqualTo(1);
             });
