@@ -51,32 +51,10 @@ public class DependentResourceSpec<R, P extends HasMetadata, C> {
         dependentResourceClass,
         name,
         dependsOn,
-        readyCondition,
-        reconcileCondition,
-        NotMetPolicy.DELETE,
-        deletePostCondition,
-        activationCondition,
-        useEventSourceWithName);
-  }
-
-  public DependentResourceSpec(
-      Class<? extends DependentResource<R, P>> dependentResourceClass,
-      String name,
-      Set<String> dependsOn,
-      Condition<?, ?> readyCondition,
-      Condition<?, ?> reconcileCondition,
-      NotMetPolicy reconcileConditionNotMetPolicy,
-      Condition<?, ?> deletePostCondition,
-      Condition<?, ?> activationCondition,
-      String useEventSourceWithName) {
-    this(
-        dependentResourceClass,
-        name,
-        dependsOn,
         Set.of(),
         readyCondition,
         reconcileCondition,
-        reconcileConditionNotMetPolicy,
+        NotMetPolicy.DELETE,
         deletePostCondition,
         activationCondition,
         useEventSourceWithName);
