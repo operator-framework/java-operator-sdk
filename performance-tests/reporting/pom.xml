@@ -31,9 +31,11 @@
   <description>Records performance test results as JSON so they can be stored, compared and visualized</description>
 
   <dependencies>
+    <!-- brings Jackson in the version the Kubernetes client uses: the other performance test
+         modules use the client too, and a second Jackson version on their classpath breaks it -->
     <dependency>
-      <groupId>com.fasterxml.jackson.core</groupId>
-      <artifactId>jackson-databind</artifactId>
+      <groupId>io.fabric8</groupId>
+      <artifactId>kubernetes-model-common</artifactId>
     </dependency>
     <!-- compile scope: the JUnit extension is part of the API of this module -->
     <dependency>
