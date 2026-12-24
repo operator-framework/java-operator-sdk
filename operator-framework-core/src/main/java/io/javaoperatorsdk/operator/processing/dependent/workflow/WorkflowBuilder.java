@@ -125,7 +125,13 @@ public class WorkflowBuilder<P extends HasMetadata> {
 
     public WorkflowNodeConfigurationBuilder withReconcilePrecondition(
         Condition reconcilePrecondition) {
+      return withReconcilePrecondition(reconcilePrecondition, NotMetPolicy.DELETE);
+    }
+
+    public WorkflowNodeConfigurationBuilder withReconcilePrecondition(
+        Condition reconcilePrecondition, NotMetPolicy notMetPolicy) {
       currentNode.setReconcilePrecondition(reconcilePrecondition);
+      currentNode.setReconcilePreconditionNotMetPolicy(notMetPolicy);
       return this;
     }
 

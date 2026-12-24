@@ -32,19 +32,43 @@ public class DependentResourceNode<R, P extends HasMetadata> {
   private ConditionWithType<R, P, ?> deletePostcondition;
   private ConditionWithType<R, P, ?> readyPostcondition;
   private ConditionWithType<R, P, ?> activationCondition;
+  private NotMetPolicy reconcilePreconditionNotMetPolicy;
   private final DependentResource<R, P> dependentResource;
 
   DependentResourceNode(DependentResource<R, P> dependentResource) {
-    this(null, null, null, null, dependentResource);
+    this(null, NotMetPolicy.DELETE, null, null, null, dependentResource);
   }
 
+  /**
+   * @deprecated use {@link #DependentResourceNode(Condition, NotMetPolicy, Condition, Condition,
+   *     Condition, DependentResource)} instead, this constructor always uses {@link
+   *     NotMetPolicy#DELETE} as the reconcile precondition not met policy
+   */
+  @Deprecated
   public DependentResourceNode(
       Condition<R, P> reconcilePrecondition,
       Condition<R, P> deletePostcondition,
       Condition<R, P> readyPostcondition,
       Condition<R, P> activationCondition,
       DependentResource<R, P> dependentResource) {
+    this(
+        reconcilePrecondition,
+        NotMetPolicy.DELETE,
+        deletePostcondition,
+        readyPostcondition,
+        activationCondition,
+        dependentResource);
+  }
+
+  public DependentResourceNode(
+      Condition<R, P> reconcilePrecondition,
+      NotMetPolicy reconcilePreconditionNotMetPolicy,
+      Condition<R, P> deletePostcondition,
+      Condition<R, P> readyPostcondition,
+      Condition<R, P> activationCondition,
+      DependentResource<R, P> dependentResource) {
     setReconcilePrecondition(reconcilePrecondition);
+    setReconcilePreconditionNotMetPolicy(reconcilePreconditionNotMetPolicy);
     setDeletePostcondition(deletePostcondition);
     setReadyPostcondition(readyPostcondition);
     setActivationCondition(activationCondition);
@@ -72,6 +96,10 @@ public class DependentResourceNode<R, P extends HasMetadata> {
     return Optional.ofNullable(reconcilePrecondition);
   }
 
+  public NotMetPolicy getReconcilePreconditionNotMetPolicy() {
+    return reconcilePreconditionNotMetPolicy;
+  }
+
   public Optional<ConditionWithType<R, P, ?>> getDeletePostcondition() {
     return Optional.ofNullable(deletePostcondition);
   }
@@ -89,6 +117,13 @@ public class DependentResourceNode<R, P extends HasMetadata> {
         reconcilePrecondition == null
             ? null
             : new ConditionWithType<>(reconcilePrecondition, Condition.Type.RECONCILE);
+  }
+
+  void setReconcilePreconditionNotMetPolicy(NotMetPolicy reconcilePreconditionNotMetPolicy) {
+    this.reconcilePreconditionNotMetPolicy =
+        reconcilePreconditionNotMetPolicy == null
+            ? NotMetPolicy.DELETE
+            : reconcilePreconditionNotMetPolicy;
   }
 
   void setDeletePostcondition(Condition<R, P> deletePostcondition) {

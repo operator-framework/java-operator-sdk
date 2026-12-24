@@ -30,6 +30,7 @@ import io.fabric8.kubernetes.api.model.HasMetadata;
 import io.javaoperatorsdk.operator.OperatorException;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResource;
+import io.javaoperatorsdk.operator.api.reconciler.dependent.ReconcileResult;
 import io.javaoperatorsdk.operator.processing.event.ResourceID;
 
 @SuppressWarnings("rawtypes")
@@ -102,8 +103,11 @@ abstract class AbstractWorkflowExecutor<P extends HasMetadata> {
 
   protected synchronized BaseWorkflowResult.DetailBuilder createOrGetResultFor(
       DependentResourceNode<?, P> dependentResourceNode) {
-    return results.computeIfAbsent(
-        dependentResourceNode, unused -> new BaseWorkflowResult.DetailBuilder());
+    return results.computeIfAbsent(dependentResourceNode, unused -> newDetailBuilder());
+  }
+
+  protected BaseWorkflowResult.DetailBuilder<?> newDetailBuilder() {
+    return new BaseWorkflowResult.DetailBuilder<>();
   }
 
   protected synchronized Optional<BaseWorkflowResult.DetailBuilder<?>> getResultFor(
@@ -111,7 +115,7 @@ abstract class AbstractWorkflowExecutor<P extends HasMetadata> {
     return Optional.ofNullable(results.get(dependentResourceNode));
   }
 
-  protected boolean getResultFlagFor(
+  protected synchronized boolean getResultFlagFor(
       DependentResourceNode<?, P> dependentResourceNode,
       Function<BaseWorkflowResult.DetailBuilder<?>, Boolean> flag) {
     return getResultFor(dependentResourceNode).map(flag).orElse(false);
@@ -124,6 +128,22 @@ abstract class AbstractWorkflowExecutor<P extends HasMetadata> {
   protected void markAsExecuting(
       DependentResourceNode<?, P> dependentResourceNode, Future<?> future) {
     actualExecutions.put(dependentResourceNode, future);
+  }
+
+  protected synchronized void markAsVisited(DependentResourceNode<?, P> dependentResourceNode) {
+    createOrGetResultFor(dependentResourceNode).markAsVisited();
+  }
+
+  protected synchronized void markAsDeleted(DependentResourceNode<?, P> dependentResourceNode) {
+    createOrGetResultFor(dependentResourceNode).markAsDeleted();
+  }
+
+  @SuppressWarnings("unchecked")
+  protected synchronized void markAsReconciled(
+      DependentResourceNode<?, P> dependentResourceNode, ReconcileResult<?> reconcileResult) {
+    createOrGetResultFor(dependentResourceNode)
+        .withReconcileResult(reconcileResult)
+        .markAsVisited();
   }
 
   // Exception is required because of Kotlin
@@ -180,16 +200,18 @@ abstract class AbstractWorkflowExecutor<P extends HasMetadata> {
     return condition
         .map(
             c -> {
-              Optional<DetailedCondition.Result> existingResult =
-                  createOrGetResultFor(dependentResource).getConditionResult(c.type());
+              Optional<DetailedCondition.Result> existingResult;
+              synchronized (this) {
+                existingResult =
+                    createOrGetResultFor(dependentResource).getConditionResult(c.type());
+              }
               if (existingResult.isPresent()) {
                 return existingResult.get();
               }
               final DetailedCondition.Result<?> r = c.detailedIsMet(dr, primary, context);
               synchronized (this) {
                 results
-                    .computeIfAbsent(
-                        dependentResource, unused -> new BaseWorkflowResult.DetailBuilder())
+                    .computeIfAbsent(dependentResource, unused -> newDetailBuilder())
                     .withResultForCondition(c, r);
               }
               return r;

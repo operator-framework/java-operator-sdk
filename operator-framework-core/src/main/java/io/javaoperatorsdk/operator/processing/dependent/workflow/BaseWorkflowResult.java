@@ -122,6 +122,7 @@ class BaseWorkflowResult implements WorkflowResult {
     private boolean deleted;
     private boolean visited;
     private boolean markedForDelete;
+    private boolean retained;
 
     Detail<R> build() {
       return new Detail<>(
@@ -133,7 +134,8 @@ class BaseWorkflowResult implements WorkflowResult {
           reconcilePostconditionResult,
           deleted,
           visited,
-          markedForDelete);
+          markedForDelete,
+          retained);
     }
 
     DetailBuilder<R> withResultForCondition(
@@ -202,6 +204,15 @@ class BaseWorkflowResult implements WorkflowResult {
       markedForDelete = true;
       return this;
     }
+
+    public boolean isRetained() {
+      return retained;
+    }
+
+    DetailBuilder<R> markAsRetained() {
+      retained = true;
+      return this;
+    }
   }
 
   record Detail<R>(
@@ -213,7 +224,8 @@ class BaseWorkflowResult implements WorkflowResult {
       DetailedCondition.Result reconcilePostconditionResult,
       boolean deleted,
       boolean visited,
-      boolean markedForDelete) {
+      boolean markedForDelete,
+      boolean retained) {
 
     boolean isConditionWithTypeMet(Condition.Type conditionType) {
       return getResultForConditionWithType(conditionType)

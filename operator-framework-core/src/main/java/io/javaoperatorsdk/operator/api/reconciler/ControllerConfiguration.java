@@ -22,8 +22,8 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 import io.javaoperatorsdk.operator.api.config.informer.Informer;
-import io.javaoperatorsdk.operator.processing.event.rate.LinearRateLimiter;
 import io.javaoperatorsdk.operator.processing.event.rate.RateLimiter;
+import io.javaoperatorsdk.operator.processing.event.rate.SlidingWindowRateLimiter;
 import io.javaoperatorsdk.operator.processing.retry.GenericRetry;
 import io.javaoperatorsdk.operator.processing.retry.Retry;
 
@@ -82,7 +82,7 @@ public @interface ControllerConfiguration {
    * @return the class providing the {@link RateLimiter} implementation to use, needs to provide an
    *     accessible no-arg constructor.
    */
-  Class<? extends RateLimiter> rateLimiter() default LinearRateLimiter.class;
+  Class<? extends RateLimiter> rateLimiter() default SlidingWindowRateLimiter.class;
 
   /**
    * Retrieves the name used to assign as field manager for <a

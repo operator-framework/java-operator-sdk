@@ -157,21 +157,31 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
           isConditionMet(dependentResourceNode.getActivationCondition(), dependentResourceNode);
       registerOrDeregisterEventSourceBasedOnActivation(
           activationConditionMet, dependentResourceNode);
-      if (!activationConditionMet
-          || !isConditionMet(
-              dependentResourceNode.getReconcilePrecondition(), dependentResourceNode)) {
+      if (!activationConditionMet) {
         conditionNotMetNodes.add(dependentResourceNode);
+        return;
+      }
+      if (!isConditionMet(
+          dependentResourceNode.getReconcilePrecondition(), dependentResourceNode)) {
+        if (reconcilePreconditionNotMetPolicy(dependentResourceNode) == NotMetPolicy.RETAIN) {
+          log.debug(
+              "Retaining, reconcile precondition not met for: {} primaryID: {}",
+              dependentResourceNode,
+              primaryID);
+          markAsRetained(dependentResourceNode);
+        } else {
+          conditionNotMetNodes.add(dependentResourceNode);
+        }
         return;
       }
 
       final var dependentResource = dependentResourceNode.getDependentResource();
       log.debug("Reconciling for primary: {} node: {} ", primaryID, dependentResourceNode);
       ReconcileResult reconcileResult = dependentResource.reconcile(primary, context);
-      final var detailBuilder = createOrGetResultFor(dependentResourceNode);
 
       boolean isReadyPostconditionMet =
           isConditionMet(dependentResourceNode.getReadyPostcondition(), dependentResourceNode);
-      detailBuilder.withReconcileResult(reconcileResult).markAsVisited();
+      markAsReconciled(dependentResourceNode, reconcileResult);
       if (isReadyPostconditionMet) {
         log.debug(
             "Setting already reconciled for: {} primaryID: {}", dependentResourceNode, primaryID);
@@ -206,7 +216,7 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
         deletePostConditionMet =
             isConditionMet(dependentResourceNode.getDeletePostcondition(), dependentResourceNode);
       }
-      createOrGetResultFor(dependentResourceNode).markAsVisited();
+      markAsVisited(dependentResourceNode);
       if (deletePostConditionMet) {
         handleDependentDeleted(dependentResourceNode);
       }
@@ -261,7 +271,23 @@ class WorkflowReconcileExecutor<P extends HasMetadata> extends AbstractWorkflowE
   private boolean allParentsReconciledAndReady(DependentResourceNode<?, ?> dependentResourceNode) {
     return dependentResourceNode.getDependsOn().isEmpty()
         || dependentResourceNode.getDependsOn().stream()
-            .allMatch(d -> alreadyVisited(d) && isReady(d));
+            .allMatch(d -> alreadyVisited(d) && isReady(d) && !isRetained(d));
+  }
+
+  private synchronized void markAsRetained(DependentResourceNode<?, P> dependentResourceNode) {
+    createOrGetResultFor(dependentResourceNode).markAsRetained().markAsVisited();
+  }
+
+  private boolean isRetained(DependentResourceNode<?, P> dependentResourceNode) {
+    return getResultFlagFor(dependentResourceNode, BaseWorkflowResult.DetailBuilder::isRetained);
+  }
+
+  private synchronized NotMetPolicy reconcilePreconditionNotMetPolicy(
+      DependentResourceNode<?, P> dependentResourceNode) {
+    return getResultFor(dependentResourceNode)
+        .flatMap(r -> r.getConditionResult(Condition.Type.RECONCILE))
+        .flatMap(r -> ((DetailedCondition.Result<?>) r).notMetPolicy())
+        .orElse(dependentResourceNode.getReconcilePreconditionNotMetPolicy());
   }
 
   private boolean hasErroredParent(DependentResourceNode<?, ?> dependentResourceNode) {

@@ -15,13 +15,31 @@
  */
 package io.javaoperatorsdk.operator.processing.dependent.workflow;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Appender;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.fabric8.kubernetes.client.KubernetesClient;
+import io.javaoperatorsdk.operator.api.config.ConfigurationService;
+import io.javaoperatorsdk.operator.api.config.ControllerConfiguration;
+import io.javaoperatorsdk.operator.api.config.dependent.DependentResourceSpec;
+import io.javaoperatorsdk.operator.api.config.workflow.WorkflowSpec;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.Deleter;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResource;
+import io.javaoperatorsdk.operator.api.reconciler.dependent.DependentResourceFactory;
 import io.javaoperatorsdk.operator.api.reconciler.dependent.GarbageCollected;
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDependentResource;
 import io.javaoperatorsdk.operator.sample.simple.TestCustomResource;
@@ -34,6 +52,32 @@ import static org.mockito.Mockito.*;
 
 @SuppressWarnings("rawtypes")
 class WorkflowTest {
+
+  private final List<String> warnings = new ArrayList<>();
+  private Appender logAppender;
+  private Logger logger;
+
+  @BeforeEach
+  void setupLogCapture() {
+    logger = (Logger) LogManager.getLogger(DefaultWorkflow.class);
+    logAppender =
+        new AbstractAppender("test-appender", null, null, true, Property.EMPTY_ARRAY) {
+          @Override
+          public void append(LogEvent event) {
+            if (event.getLevel() == Level.WARN) {
+              warnings.add(event.getMessage().getFormattedMessage());
+            }
+          }
+        };
+    logAppender.start();
+    logger.addAppender(logAppender);
+  }
+
+  @AfterEach
+  void removeLogCapture() {
+    logger.removeAppender(logAppender);
+    logAppender.stop();
+  }
 
   @Test
   void zeroTopLevelDRShouldThrowException() {
@@ -118,6 +162,65 @@ class WorkflowTest {
             KubernetesDependentResource.class,
             withSettings().extraInterfaces(Deleter.class, GarbageCollected.class));
     assertFalse(DefaultWorkflow.isDeletable(dr.getClass()));
+  }
+
+  @Test
+  void warnsIfNotMetPolicyIsSetWithoutReconcilePrecondition() {
+    new WorkflowBuilder<TestCustomResource>()
+        .addDependentResourceAndConfigure(mockDependent("dr"))
+        .withReconcilePrecondition(null, NotMetPolicy.RETAIN)
+        .build();
+
+    assertThat(warnings).singleElement().asString().contains("RETAIN", "'dr'");
+  }
+
+  @Test
+  void doesNotWarnIfNotMetPolicyIsSetWithReconcilePrecondition() {
+    new WorkflowBuilder<TestCustomResource>()
+        .addDependentResource(mockDependent("dr1"))
+        .addDependentResourceAndConfigure(mockDependent("dr2"))
+        .withReconcilePrecondition(
+            (dependentResource, primary, context) -> true, NotMetPolicy.RETAIN)
+        .addDependentResourceAndConfigure(mockDependent("dr3"))
+        .withReconcilePrecondition(null, NotMetPolicy.DELETE)
+        .build();
+
+    assertThat(warnings).isEmpty();
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void warnsIfNotMetPolicyIsSetWithoutReconcilePreconditionInManagedWorkflow() {
+    var spec =
+        new DependentResourceSpec(
+            DependentResource.class,
+            "dr",
+            Set.of(),
+            null,
+            null,
+            NotMetPolicy.RETAIN,
+            null,
+            null,
+            null);
+    var dependentResource = mockDependent("dr");
+    var configurationService = mock(ConfigurationService.class);
+    when(configurationService.dependentResourceFactory())
+        .thenReturn(
+            new DependentResourceFactory() {
+              @Override
+              public DependentResource createFrom(
+                  DependentResourceSpec spec, ControllerConfiguration controllerConfiguration) {
+                return dependentResource;
+              }
+            });
+    var configuration = mock(ControllerConfiguration.class);
+    when(configuration.getConfigurationService()).thenReturn(configurationService);
+    when(configuration.getWorkflowSpec()).thenReturn(Optional.of(mock(WorkflowSpec.class)));
+
+    new DefaultManagedWorkflow<TestCustomResource>(List.of(spec), false)
+        .resolve(mock(KubernetesClient.class), configuration);
+
+    assertThat(warnings).singleElement().asString().contains("RETAIN", "'dr'");
   }
 
   static DependentResource mockDependent(String name) {
