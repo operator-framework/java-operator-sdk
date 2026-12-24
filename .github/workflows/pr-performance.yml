@@ -1,0 +1,121 @@
+name: Performance Check
+
+# Runs the JMH benchmarks of the base commit and of the PR on the same runner and compares them.
+# The comparison is posted as a PR comment by pr-performance-comment.yml, since the token of a PR
+# from a fork cannot write to the PR. A regression never fails this check, shared runners are too
+# noisy for that.
+
+env:
+  MAVEN_ARGS: -V -ntp -e -B
+  THRESHOLD_PERCENT: 10
+
+on:
+  pull_request:
+    paths:
+      - 'operator-framework-core/src/main/**'
+      - 'performance-tests/**'
+      - '.github/workflows/pr-performance.yml'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit to compare the selected branch with
+        required: true
+
+concurrency:
+  group: performance-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compare-benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up Java and Maven
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: 'maven'
+      - name: Determine the commits to compare
+        id: commits
+        env:
+          BASE_INPUT: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          # a pull_request run checks out the PR merged into its base, so the first parent is the base
+          if [ -n "${BASE_INPUT:-}" ]; then
+            base=$(git rev-parse --verify "${BASE_INPUT}^{commit}")
+          else
+            base=$(git rev-parse HEAD^1)
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if git cat-file -e "$base:performance-tests/jmh/pom.xml" 2> /dev/null; then
+            echo "base-has-benchmarks=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "base-has-benchmarks=false" >> "$GITHUB_OUTPUT"
+          fi
+      # package instead of install, so that the two builds of the same snapshot version do not
+      # overwrite each other in the local repository
+      - name: Build the benchmarks of the PR
+        run: ./mvnw ${MAVEN_ARGS} package -DskipTests -pl performance-tests/jmh -am --file pom.xml
+      - name: Build the benchmarks of the base commit
+        if: steps.commits.outputs.base-has-benchmarks == 'true'
+        env:
+          BASE_SHA: ${{ steps.commits.outputs.base }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          cd "$RUNNER_TEMP/base"
+          ./mvnw ${MAVEN_ARGS} package -DskipTests -pl performance-tests/jmh -am --file pom.xml
+      - name: Run the benchmarks
+        if: steps.commits.outputs.base-has-benchmarks == 'true'
+        env:
+          BASE_SHA: ${{ steps.commits.outputs.base }}
+          HEAD_SHA: ${{ steps.commits.outputs.head }}
+        run: |
+          set -euo pipefail
+          run_benchmarks() {
+            local side=$1 commit=$2 jar=$3
+            java -Dperformance.results.dir="$RUNNER_TEMP/results-$side" \
+              -Dperformance.results.commit="$commit" \
+              -Dperformance.results.commitTimestamp="$(TZ=UTC git show -s \
+                --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$commit")" \
+              -Dperformance.results.branch="$side" \
+              -jar "$jar"
+          }
+          run_benchmarks base "$BASE_SHA" "$RUNNER_TEMP/base/performance-tests/jmh/target/benchmarks.jar"
+          run_benchmarks head "$HEAD_SHA" performance-tests/jmh/target/benchmarks.jar
+      - name: Compare the results
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/comment"
+          java -cp performance-tests/reporting/target/performance-results-tools.jar \
+            io.javaoperatorsdk.operator.performance.results.ResultsComparator \
+            "$RUNNER_TEMP/results-base" "$RUNNER_TEMP/results-head" "$THRESHOLD_PERCENT" \
+            "$RUNNER_TEMP/comment/comment.md"
+          cat "$RUNNER_TEMP/comment/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "${PR_NUMBER:-}" > "$RUNNER_TEMP/comment/pr-number"
+      - name: Upload the comment
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: performance-comment
+          path: ${{ runner.temp }}/comment
+          retention-days: 7
+      - name: Upload the results
+        if: steps.commits.outputs.base-has-benchmarks == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: performance-check-results
+          path: |
+            ${{ runner.temp }}/results-base
+            ${{ runner.temp }}/results-head
+          retention-days: 7

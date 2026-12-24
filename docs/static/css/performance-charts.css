@@ -1,0 +1,258 @@
+/**
+ * Copyright Java Operator SDK Authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+.perf-root {
+  --perf-surface: #fcfcfb;
+  --perf-text: #0b0b0b;
+  --perf-text-secondary: #52514e;
+  --perf-text-muted: #898781;
+  --perf-grid: #e1e0d9;
+  --perf-axis: #c3c2b7;
+  --perf-border: rgba(11, 11, 11, 0.1);
+  --perf-series-1: #2a78d6;
+  --perf-series-2: #eb6834;
+  --perf-series-3: #1baf7a;
+  --perf-series-4: #eda100;
+  --perf-series-5: #e87ba4;
+  --perf-series-6: #008300;
+  --perf-series-7: #6250d6;
+  --perf-series-8: #e34948;
+  color-scheme: light;
+  margin-top: 2rem;
+}
+
+[data-bs-theme="dark"] .perf-root {
+  --perf-surface: #1a1a19;
+  --perf-text: #f0efec;
+  --perf-text-secondary: #c3c2b7;
+  --perf-text-muted: #898781;
+  --perf-grid: #2c2c2a;
+  --perf-axis: #383835;
+  --perf-border: rgba(255, 255, 255, 0.1);
+  --perf-series-1: #3987e5;
+  --perf-series-2: #d95926;
+  --perf-series-3: #199e70;
+  --perf-series-4: #c98500;
+  --perf-series-5: #d55181;
+  --perf-series-6: #008300;
+  --perf-series-7: #9085e9;
+  --perf-series-8: #e66767;
+  color-scheme: dark;
+}
+
+.perf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.perf-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--perf-text-secondary);
+}
+
+.perf-status {
+  color: var(--perf-text-secondary);
+}
+
+.perf-section h2 {
+  margin-top: 2rem;
+}
+
+.perf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+  gap: 1rem;
+}
+
+.perf-card {
+  min-width: 0;
+  padding: 1rem;
+  background: var(--perf-surface);
+  border: 1px solid var(--perf-border);
+  border-radius: 8px;
+  color: var(--perf-text);
+}
+
+.perf-card h3 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.perf-subtitle {
+  margin: 0.125rem 0 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--perf-text-secondary);
+}
+
+.perf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.25rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  color: var(--perf-text-secondary);
+}
+
+.perf-legend li,
+.perf-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.perf-key {
+  flex: none;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+}
+
+.perf-chart {
+  position: relative;
+  border-radius: 4px;
+}
+
+.perf-chart:focus-visible {
+  outline: 2px solid var(--perf-series-1);
+  outline-offset: 2px;
+}
+
+.perf-chart svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  cursor: crosshair;
+}
+
+.perf-chart text {
+  fill: var(--perf-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-chart .perf-end-label {
+  fill: var(--perf-text-secondary);
+}
+
+.perf-gridline {
+  stroke: var(--perf-grid);
+  stroke-width: 1;
+}
+
+.perf-baseline,
+.perf-crosshair {
+  stroke: var(--perf-axis);
+  stroke-width: 1;
+}
+
+.perf-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.perf-marker {
+  stroke: var(--perf-surface);
+  stroke-width: 2;
+}
+
+.perf-tooltip {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  min-width: 10rem;
+  padding: 0.5rem 0.625rem;
+  background: var(--perf-surface);
+  border: 1px solid var(--perf-border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  font-size: 0.8125rem;
+  pointer-events: none;
+}
+
+.perf-tooltip-header {
+  margin-bottom: 0.25rem;
+  color: var(--perf-text-secondary);
+}
+
+.perf-tooltip-row strong {
+  color: var(--perf-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-tooltip-row span:last-child {
+  color: var(--perf-text-secondary);
+}
+
+.perf-note {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--perf-text-muted);
+}
+
+.perf-card details {
+  margin-top: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.perf-card summary {
+  color: var(--perf-text-secondary);
+  cursor: pointer;
+}
+
+.perf-table-wrapper {
+  max-height: 18rem;
+  overflow: auto;
+  margin-top: 0.5rem;
+}
+
+.perf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-table th,
+.perf-table td {
+  padding: 0.125rem 0.5rem;
+  border-bottom: 1px solid var(--perf-grid);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.perf-table th:first-child,
+.perf-table td:first-child,
+.perf-table th:nth-child(2),
+.perf-table td:nth-child(2) {
+  text-align: left;
+}
+
+.perf-table th {
+  position: sticky;
+  top: 0;
+  background: var(--perf-surface);
+  color: var(--perf-text-secondary);
+  font-weight: 600;
+}
